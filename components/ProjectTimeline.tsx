@@ -60,15 +60,11 @@ export function ProjectTimeline({
         const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/commits?${params.toString()}`);
         if (res.ok) {
           const data = await res.json();
-          if (typeof data.totalCount === 'number' && data.totalCount > 0) {
-            setPagedEvents((prev) => (append ? [...prev, ...(data.events || [])] : data.events || []));
-            setServerTotal(data.totalCount);
+          if (Array.isArray(data.events)) {
+            setPagedEvents((prev) => (append ? [...prev, ...data.events] : data.events));
+            setServerTotal(typeof data.totalCount === 'number' ? data.totalCount : data.events.length);
             setCurrentPage(page);
             setHasMore(Boolean(data.hasMore));
-          } else if (!append && qVal.trim()) {
-            setPagedEvents([]);
-            setServerTotal(0);
-            setHasMore(false);
           }
         }
       } catch {
@@ -202,7 +198,12 @@ export function ProjectTimeline({
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setFilterType(f.id)}
+                onClick={() => {
+                  setFilterType(f.id);
+                  if (projectId) {
+                    fetchCommitsPage(1, f.id, searchQuery, false);
+                  }
+                }}
                 className={`text-xs font-sans px-2.5 py-1 rounded border transition-colors whitespace-nowrap ${
                   filterType === f.id
                     ? 'bg-charcoal text-white border-charcoal dark:bg-forest dark:border-forest font-medium'

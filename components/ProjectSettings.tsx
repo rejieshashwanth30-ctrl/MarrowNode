@@ -29,9 +29,10 @@ interface ProjectSettingsProps {
     defaultBranch?: string;
     visibility?: string;
   } | null;
+  onProjectUpdated?: () => void;
 }
 
-export function ProjectSettings({ project }: ProjectSettingsProps) {
+export function ProjectSettings({ project, onProjectUpdated }: ProjectSettingsProps) {
   const { theme, setTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<'general' | 'analysis' | 'github' | 'appearance'>('general');
   const [savedNotice, setSavedNotice] = useState(false);
@@ -76,11 +77,14 @@ export function ProjectSettings({ project }: ProjectSettingsProps) {
   }, [project?.id]);
 
   useEffect(() => {
+    setProjectName(project?.name || '');
+    setDescription(project?.description || '');
+    setBranch(project?.defaultBranch || 'main');
     setPlaintextSecretOnce(null);
     if (project?.id) {
       loadPrSettings();
     }
-  }, [project?.id, loadPrSettings]);
+  }, [project?.id, project?.name, project?.description, project?.defaultBranch, loadPrSettings]);
 
   const patchPrSettings = async (payload: {
     prChecksEnabled?: boolean;
@@ -128,9 +132,32 @@ export function ProjectSettings({ project }: ProjectSettingsProps) {
     }
   };
 
-  const handleSave = () => {
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2000);
+  const handleSave = async () => {
+    if (!project?.id) return;
+    setIsSavingPrSettings(true);
+    setPrSettingsError(null);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: projectName.trim(),
+          description: description.trim(),
+          defaultBranch: branch.trim() || 'main',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to save configuration.');
+      }
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2500);
+      if (onProjectUpdated) onProjectUpdated();
+    } catch (err: any) {
+      setPrSettingsError(err?.message || 'Failed to save project settings.');
+    } finally {
+      setIsSavingPrSettings(false);
+    }
   };
 
   return (
@@ -215,10 +242,19 @@ export function ProjectSettings({ project }: ProjectSettingsProps) {
               />
             </div>
 
+            {prSettingsError && activeTab === 'general' && (
+              <div className="p-2.5 rounded border border-copper/40 bg-copper/5 text-copper flex items-center gap-2 text-xs">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span className="break-words">{prSettingsError}</span>
+              </div>
+            )}
+
             <Button
               variant="primary"
               size="sm"
               onClick={handleSave}
+              loading={isSavingPrSettings}
+              disabled={!project?.id || !projectName.trim() || isSavingPrSettings}
               className="text-xs font-sans font-medium"
             >
               <Save className="w-3.5 h-3.5 mr-1.5" />

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { requireAuth, getOrCreateCurrentProfile } from '@/lib/auth';
+import { requireAuth, getOrCreateCurrentProfile, sanitizeProfileForClient } from '@/lib/auth';
 import { getActiveUserProject, setActiveUserProject } from '@/lib/services/projects';
 import { getProjectWorkstationContext } from '@/lib/services/project-context';
 import { prisma } from '@/lib/prisma';
@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
         hasActiveProject: false,
         project: null,
         context: null,
-        user: profile,
+        user: sanitizeProfileForClient(profile),
         projects: userProjects,
       });
     }
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
       hasActiveProject: true,
       project: activeProject,
       context,
-      user: profile,
+      user: sanitizeProfileForClient(profile),
       projects: userProjects,
     });
   } catch (error: any) {

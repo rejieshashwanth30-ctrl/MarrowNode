@@ -77,6 +77,17 @@ export async function saveGitHubConnection(
     throw new AuthError('Profile not found for authenticated user', 404);
   }
 
+  const existing = await prisma.gitHubConnection.findUnique({
+    where: { userId: profile.id },
+    select: { accessToken: true, connectionStatus: true },
+  });
+
+  const nextStatus = data.accessToken
+    ? 'connected'
+    : existing?.accessToken && existing.connectionStatus === 'connected'
+    ? 'connected'
+    : 'token_expired';
+
   const result = await prisma.gitHubConnection.upsert({
     where: { userId: profile.id },
     update: {
@@ -84,7 +95,7 @@ export async function saveGitHubConnection(
       githubUsername: data.githubUsername,
       avatarUrl: data.avatarUrl,
       ...(data.accessToken ? { accessToken: data.accessToken } : {}),
-      connectionStatus: 'connected',
+      connectionStatus: nextStatus,
     },
     create: {
       userId: profile.id,
@@ -92,7 +103,7 @@ export async function saveGitHubConnection(
       githubUsername: data.githubUsername,
       avatarUrl: data.avatarUrl,
       accessToken: data.accessToken || null,
-      connectionStatus: 'connected',
+      connectionStatus: data.accessToken ? 'connected' : 'not_connected',
     },
   });
 

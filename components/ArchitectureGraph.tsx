@@ -726,18 +726,44 @@ export function ArchitectureGraph({
         <div className="lg:col-span-8 min-w-0">
           <Card className="flex flex-col overflow-hidden font-sans border-border dark:border-[#2C3930]">
             <CardContent className="p-0 relative h-[520px] sm:h-[620px] lg:h-[700px] bg-ivory/40 dark:bg-[#101512] overflow-hidden">
-              <ReactFlowProvider>
-                <ArchitectureFlowCanvas
-                  key={`${activeLevel}-${direction}-${hideIsolated}-${searchFilter}-${depthMode}`}
-                  modelResult={modelResult}
-                  activeId={activeId}
-                  searchFilter={searchFilter}
-                  onSelectNode={handleSelectNode}
-                  onDrillDown={handleDrillDown}
-                  direction={direction}
-                  showLabels={showLabels}
-                />
-              </ReactFlowProvider>
+              {modelResult.nodes.length === 0 ? (
+                <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3">
+                  <Layers className="w-7 h-7 text-text-muted opacity-50" />
+                  <div className="space-y-1 max-w-sm">
+                    <div className="text-sm font-medium text-text-primary dark:text-white">
+                      No matching architecture parts
+                    </div>
+                    <p className="text-xs text-text-muted">
+                      No nodes matched your active search or isolation filters in this view.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSearchFilter('');
+                      setHideIsolated(false);
+                    }}
+                    className="text-xs"
+                  >
+                    Reset filters
+                  </Button>
+                </div>
+              ) : (
+                <ReactFlowProvider>
+                  <ArchitectureFlowCanvas
+                    key={`${activeLevel}-${direction}-${hideIsolated}-${searchFilter}-${depthMode}`}
+                    modelResult={modelResult}
+                    activeId={activeId}
+                    searchFilter={searchFilter}
+                    onSelectNode={handleSelectNode}
+                    onDrillDown={handleDrillDown}
+                    direction={direction}
+                    showLabels={showLabels}
+                  />
+                </ReactFlowProvider>
+              )}
             </CardContent>
           </Card>
 
@@ -822,7 +848,15 @@ export function ArchitectureGraph({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => onSelectFile?.(activeNode.path)}
+                      onClick={() => {
+                        const targetFile =
+                          activeNode.type === 'File'
+                            ? activeNode.path
+                            : activeNode.path.startsWith('package:')
+                            ? 'package.json'
+                            : activeNode.relatedFiles?.[0] || activeNode.path;
+                        onSelectFile?.(targetFile);
+                      }}
                       className="h-8 text-xs font-medium gap-1.5 px-3"
                     >
                       <FileCode className="w-3.5 h-3.5 text-text-muted" />
@@ -969,7 +1003,7 @@ export function ArchitectureGraph({
                     <div>Area Path: {activeNode.path}</div>
                     <div>Inbound Fan-In: {activeNode.fanIn}</div>
                     <div>Outbound Fan-Out: {activeNode.fanOut}</div>
-                    <div>Estimated LOC: {activeNode.loc} lines</div>
+                    {activeNode.loc > 0 && <div>Indexed LOC: {activeNode.loc.toLocaleString()} lines</div>}
                     {activeNode.isCycle && <div className="text-copper">Status: Involved in detected circular cycle</div>}
                     {activeNode.isIsolated && <div>Status: Isolated in analyzed code (0 connections)</div>}
                   </div>

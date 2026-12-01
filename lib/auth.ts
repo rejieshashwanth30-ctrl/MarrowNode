@@ -86,3 +86,34 @@ export async function getOrCreateCurrentProfile(supabaseUser?: SupabaseUser) {
 
   return profile;
 }
+
+/**
+ * Strips sensitive server-only credentials (such as GitHub OAuth accessToken)
+ * before returning any user profile or GitHub connection metadata to client responses.
+ */
+export function sanitizeProfileForClient<T extends Record<string, any> | null | undefined>(profile: T) {
+  if (!profile) return null;
+  const conn = profile.githubConnection;
+  return {
+    id: profile.id,
+    supabaseUserId: profile.supabaseUserId,
+    email: profile.email,
+    displayName: profile.displayName || profile.email?.split('@')[0] || 'Developer',
+    avatarUrl: profile.avatarUrl || null,
+    createdAt: profile.createdAt,
+    updatedAt: profile.updatedAt,
+    githubConnection: conn
+      ? {
+          id: conn.id,
+          userId: conn.userId,
+          githubAccountId: conn.githubAccountId,
+          githubUsername: conn.githubUsername,
+          avatarUrl: conn.avatarUrl || null,
+          connectionStatus: conn.connectionStatus,
+          hasToken: Boolean(conn.accessToken),
+          createdAt: conn.createdAt,
+          updatedAt: conn.updatedAt,
+        }
+      : null,
+  };
+}

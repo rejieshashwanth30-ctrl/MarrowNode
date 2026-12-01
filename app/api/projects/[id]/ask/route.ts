@@ -15,7 +15,7 @@ const ALLOWED_ORIGINS = new Set([
 
 function getCorsHeaders(request: NextRequest) {
   const origin = request.headers.get('origin') || '';
-  const isAllowed = ALLOWED_ORIGINS.has(origin) || origin.endsWith('.vercel.app');
+  const isAllowed = ALLOWED_ORIGINS.has(origin);
   return {
     'Access-Control-Allow-Origin': isAllowed ? origin : 'https://www.marrownode.online',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',

@@ -408,6 +408,10 @@ function buildArchitectureLevelGraphModel(params: {
   // 4. Add Project Root Node
   const rootNodeId = 'node-root';
   const totalFiles = allTreePaths.length > 0 ? allTreePaths.length : nodes.reduce((sum, n) => sum + (n.filesCount || 0), 0);
+  const explicitAppNode = nodes.find((n) => n.id === 'node-app');
+  const rootLoc =
+    explicitAppNode?.metrics?.loc ??
+    nodes.reduce((sum, n) => sum + (n.metrics?.loc || 0), 0);
   const rootNode: NormalizedGraphNode = {
     id: rootNodeId,
     name: projectName || 'Project Root',
@@ -417,7 +421,7 @@ function buildArchitectureLevelGraphModel(params: {
     category: 'Root',
     description: framework ? `${framework} software architecture workspace` : 'Project root architecture workspace',
     filesCount: totalFiles,
-    loc: totalFiles * 65,
+    loc: rootLoc,
     fanIn: 0,
     fanOut: 0, // will be computed below
     isEntryPoint: true,
@@ -557,6 +561,10 @@ function buildArchitectureLevelGraphModel(params: {
       })
     );
     const hasDrillDown = filesCount > 2 || subDirs.size > 1;
+    const matchedBackendLoc = nodes.find((n) => {
+      const mod = n.id.replace(/^node-/, '');
+      return mod === area.path || area.path.startsWith(`${mod}/`);
+    })?.metrics?.loc;
 
     return {
       id: areaId,
@@ -567,7 +575,7 @@ function buildArchitectureLevelGraphModel(params: {
       category: area.isEntryPoint ? 'Entrypoint' : isIsolated ? 'Standalone' : 'Module',
       description: `Architectural tier /${area.path} (${filesCount} files)`,
       filesCount,
-      loc: filesCount * 55,
+      loc: matchedBackendLoc ?? 0,
       fanIn,
       fanOut,
       isEntryPoint: area.isEntryPoint,
@@ -877,18 +885,24 @@ function buildDrillDownGraphModel(params: {
       category: isFile ? 'File' : 'Subsystem',
       description: isFile ? `Source file /${fullSubPath}` : `Sub-area /${fullSubPath} (${filesCount} files)`,
       filesCount,
-      loc: filesCount * 45,
+      loc: 0,
       fanIn,
       fanOut,
       isEntryPoint: lower === 'app' || lower === 'index' || lower === 'main',
       isCycle,
       isIsolated,
-      dependencies: Array.from(depsMap.get(nodeId) || []).map((id) =>
-        id.replace(/^node-sub-/, '').replace(/_/g, '/')
-      ),
-      dependents: Array.from(dependentsMap.get(nodeId) || []).map((id) =>
-        id.replace(/^node-sub-/, '').replace(/_/g, '/')
-      ),
+      dependencies: Array.from(depsMap.get(nodeId) || []).map((id) => {
+        const matched = Array.from(subAreaMap.keys()).find(
+          (p) => `node-sub-${p.replace(/[^a-zA-Z0-9_-]/g, '_')}` === id
+        );
+        return matched || id.replace(/^node-sub-/, '');
+      }),
+      dependents: Array.from(dependentsMap.get(nodeId) || []).map((id) => {
+        const matched = Array.from(subAreaMap.keys()).find(
+          (p) => `node-sub-${p.replace(/[^a-zA-Z0-9_-]/g, '_')}` === id
+        );
+        return matched || id.replace(/^node-sub-/, '');
+      }),
       relatedFiles: data.files.slice(0, 6),
       hasDrillDown: false,
       health: 'stable',
@@ -977,7 +991,7 @@ function buildFilesLevelGraphModel(params: {
   const depsMap = new Map<string, Set<string>>();
   const dependentsMap = new Map<string, Set<string>>();
 
-  const validFileEdges: NormalizedGraphEdge[] = [];
+  const validFileEdgesMap = new Map<string, NormalizedGraphEdge>();
 
   for (const dep of dependencyEdges) {
     const isSrcMatch = !activePath || dep.source.startsWith(`${activePath}/`);
@@ -986,6 +1000,7 @@ function buildFilesLevelGraphModel(params: {
     if (isSrcMatch && isTgtMatch) {
       const srcId = `file-${dep.source.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
       const tgtId = `file-${dep.target.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+      const edgeKey = `${srcId}->${tgtId}`;
 
       fanOutMap.set(srcId, (fanOutMap.get(srcId) || 0) + 1);
       fanInMap.set(tgtId, (fanInMap.get(tgtId) || 0) + 1);
@@ -996,21 +1011,29 @@ function buildFilesLevelGraphModel(params: {
       if (!dependentsMap.has(tgtId)) dependentsMap.set(tgtId, new Set());
       dependentsMap.get(tgtId)!.add(dep.source);
 
-      const isCycle = cycles.some((c) => c.includes(dep.source) && c.includes(dep.target));
-
-      validFileEdges.push({
-        id: `edge-${srcId}-${tgtId}`,
-        source: srcId,
-        target: tgtId,
-        relationship: dep.relationship || 'imports',
-        confidence: dep.confidence ?? 1.0,
-        symbols: dep.symbols ? dep.symbols.slice(0, 5) : undefined,
-        evidence: `${dep.source}:${dep.line || 1} imports ${dep.target}`,
-        isCycle,
-        connectionCount: 1,
-      });
+      const existingEdge = validFileEdgesMap.get(edgeKey);
+      if (existingEdge) {
+        existingEdge.connectionCount = (existingEdge.connectionCount || 1) + 1;
+        if (dep.symbols?.length) {
+          existingEdge.symbols = Array.from(new Set([...(existingEdge.symbols || []), ...dep.symbols])).slice(0, 6);
+        }
+      } else {
+        const isCycle = cycles.some((c) => c.includes(dep.source) && c.includes(dep.target));
+        validFileEdgesMap.set(edgeKey, {
+          id: `edge-${srcId}-${tgtId}`,
+          source: srcId,
+          target: tgtId,
+          relationship: dep.relationship || 'imports',
+          confidence: dep.confidence ?? 1.0,
+          symbols: dep.symbols ? dep.symbols.slice(0, 5) : undefined,
+          evidence: `${dep.source}:${dep.line || 1} imports ${dep.target}`,
+          isCycle,
+          connectionCount: 1,
+        });
+      }
     }
   }
+  const validFileEdges = Array.from(validFileEdgesMap.values());
 
   // Populate file nodes
   for (const f of allFiles) {

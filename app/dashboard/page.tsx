@@ -58,6 +58,7 @@ export default function DashboardPage() {
 
   const [syncStatusMessage, setSyncStatusMessage] = useState<string | null>(null);
   const [focusedFilePath, setFocusedFilePath] = useState<string | undefined>(undefined);
+  const [pendingAskQuery, setPendingAskQuery] = useState<string | undefined>(undefined);
   const [analysisProgress, setAnalysisProgress] = useState<{
     analysisId: string;
     status: string;
@@ -404,6 +405,12 @@ export default function DashboardPage() {
   const handleSelectCommandAction = (type: string, target: string) => {
     if (type === 'view') {
       setActiveView(target as DashboardView);
+    } else if (type === 'file') {
+      setFocusedFilePath(target);
+      setActiveView('explorer');
+    } else if (type === 'query') {
+      setPendingAskQuery(target);
+      setActiveView('ask');
     }
   };
 
@@ -518,7 +525,7 @@ export default function DashboardPage() {
                 </div>
                 <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
                   {projectContext?.latestAnalysis?.tokenValid === false && (
-                    <a href="/auth">
+                    <a href="/auth?reconnect=true">
                       <Button variant="outline" size="sm" className="text-xs h-7">
                         Reconnect GitHub
                       </Button>
@@ -564,7 +571,7 @@ export default function DashboardPage() {
               </div>
               <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                 {analysisErrorCategory === 'AUTHENTICATION_ERROR' && (
-                  <a href="/auth">
+                  <a href="/auth?reconnect=true">
                     <Button variant="outline" size="sm" className="text-xs h-7">
                       Reconnect GitHub
                     </Button>
@@ -775,6 +782,14 @@ export default function DashboardPage() {
                       latestAnalysis?.status === 'COMPLETED' ||
                       latestAnalysis?.status === 'PARTIALLY_COMPLETED'
                   )}
+                  onSelectEvidence={(pathOrLabel) => {
+                    if (pathOrLabel && !pathOrLabel.startsWith('Commit ')) {
+                      setFocusedFilePath(pathOrLabel);
+                      setActiveView('explorer');
+                    } else {
+                      setActiveView('timeline');
+                    }
+                  }}
                   onConnectRepo={() => setShowRepoModal(true)}
                 />
 
@@ -844,8 +859,10 @@ export default function DashboardPage() {
 
                       <CardContent className="p-4 sm:p-6 text-center space-y-2">
                         <div className="text-xs text-text-muted">
-                          {latestAnalysis?.status === 'COMPLETED'
-                            ? `Found ${latestAnalysis.architectureNodes || 0} connected areas across your project.`
+                          {projectContext?.latestAnalysis?.status === 'COMPLETED' ||
+                          projectContext?.latestAnalysis?.status === 'PARTIALLY_COMPLETED' ||
+                          latestAnalysis?.status === 'COMPLETED'
+                            ? `Found ${projectContext?.latestAnalysis?.architectureNodes ?? latestAnalysis?.architectureNodes ?? 0} connected areas across your project.`
                             : 'Run analysis to see how the parts of your project connect.'}
                         </div>
                       </CardContent>
@@ -875,8 +892,10 @@ export default function DashboardPage() {
 
                       <CardContent className="p-4 sm:p-6 text-center space-y-2">
                         <div className="text-xs text-text-muted">
-                          {latestAnalysis?.status === 'COMPLETED'
-                            ? `Reviewed ${latestAnalysis.commitsAnalyzed || 0} recent commits on ${selectedProject.defaultBranch || 'main'}.`
+                          {projectContext?.latestAnalysis?.status === 'COMPLETED' ||
+                          projectContext?.latestAnalysis?.status === 'PARTIALLY_COMPLETED' ||
+                          latestAnalysis?.status === 'COMPLETED'
+                            ? `Reviewed ${projectContext?.historyTotalCount ?? projectContext?.latestAnalysis?.commitsAnalyzed ?? latestAnalysis?.commitsAnalyzed ?? 0} recent commits on ${selectedProject.defaultBranch || 'main'}.`
                             : 'No development history analyzed yet.'}
                         </div>
                       </CardContent>
@@ -955,6 +974,10 @@ export default function DashboardPage() {
                   projectId={selectedProject?.id}
                   events={projectContext?.timeline || []}
                   totalCommitsCount={projectContext?.historyTotalCount}
+                  onSelectFile={(filePath) => {
+                    setFocusedFilePath(filePath);
+                    setActiveView('explorer');
+                  }}
                   hasProject={Boolean(selectedProject)}
                   isAnalyzing={isAnalyzing || selectedProject?.analysisStatus === 'RUNNING'}
                   onConnectRepo={() => setShowRepoModal(true)}
@@ -968,6 +991,7 @@ export default function DashboardPage() {
                 <AskProjectInterface
                   key={selectedProject?.id || 'no-proj-ask'}
                   projectId={selectedProject?.id}
+                  initialQuery={pendingAskQuery}
                   hasAnalyzedProject={Boolean(
                     projectContext?.latestAnalysis?.status === 'COMPLETED' ||
                       projectContext?.latestAnalysis?.status === 'PARTIALLY_COMPLETED' ||
@@ -976,6 +1000,14 @@ export default function DashboardPage() {
                   )}
                   hasProject={Boolean(selectedProject)}
                   isAnalyzing={isAnalyzing || selectedProject?.analysisStatus === 'RUNNING'}
+                  onInspectFile={(filePath) => {
+                    if (filePath && (filePath.includes('/') || filePath.includes('.'))) {
+                      setFocusedFilePath(filePath);
+                      setActiveView('explorer');
+                    } else {
+                      setActiveView('architecture');
+                    }
+                  }}
                   onConnectRepo={() => setShowRepoModal(true)}
                 />
               </div>
@@ -988,6 +1020,10 @@ export default function DashboardPage() {
                   key={selectedProject?.id || 'no-proj-impact'}
                   projectId={selectedProject?.id}
                   initialFile={focusedFilePath}
+                  onSelectFile={(filePath) => {
+                    setFocusedFilePath(filePath);
+                    setActiveView('explorer');
+                  }}
                   hasAnalyzedProject={Boolean(
                     projectContext?.latestAnalysis?.status === 'COMPLETED' ||
                       projectContext?.latestAnalysis?.status === 'PARTIALLY_COMPLETED' ||
@@ -1032,7 +1068,11 @@ export default function DashboardPage() {
             {/* VIEW 8: SETTINGS */}
             {activeView === 'settings' && (
               <div className="animate-in fade-in-50 duration-150">
-                <ProjectSettings project={selectedProject} />
+                <ProjectSettings
+                  key={selectedProject?.id || 'no-proj-settings'}
+                  project={selectedProject}
+                  onProjectUpdated={() => fetchDashboardData(selectedProject?.id)}
+                />
               </div>
             )}
           </div>
@@ -1057,6 +1097,9 @@ export default function DashboardPage() {
         onSelectView={setActiveView}
         isOpen={isMobileNavOpen}
         onClose={() => setIsMobileNavOpen(false)}
+        project={selectedProject}
+        projects={projects}
+        onSelectProject={handleSelectProject}
         user={user}
       />
 
@@ -1064,6 +1107,8 @@ export default function DashboardPage() {
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
+        onToggle={() => setIsCommandPaletteOpen((prev) => !prev)}
+        fileTree={projectContext?.fileTree || []}
         onSelectAction={handleSelectCommandAction}
       />
     </div>

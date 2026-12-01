@@ -19,12 +19,14 @@ const ThemeContext = createContext<ThemeContextType>({
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>('light');
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     const saved = localStorage.getItem('marrownode_theme') as Theme | null;
     if (saved) {
       setTheme(saved);
     }
+    setHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -46,8 +48,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       root.classList.remove('dark');
     }
 
-    localStorage.setItem('marrownode_theme', theme);
-  }, [theme]);
+    if (hydrated) {
+      localStorage.setItem('marrownode_theme', theme);
+    }
+  }, [theme, hydrated]);
 
   return (
     <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>

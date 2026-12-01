@@ -86,6 +86,7 @@ export function RepositorySelector({
   // Safe reconnect handler via Supabase OAuth with prompt=consent
   const handleReconnectGitHub = useCallback(async () => {
     setIsReconnecting(true);
+    repoCache.clear();
     try {
       const supabase = createClient();
       const origin = getAppOrigin();
@@ -146,6 +147,7 @@ export function RepositorySelector({
         const data = await res.json();
 
         if (!res.ok) {
+          repoCache.clear();
           setError(data.error || 'Unable to load repositories. Try again.');
           setErrorType(data.connectionStatus || (data.isRateLimit ? 'rate_limit' : 'error'));
           setRequiresReconnect(
@@ -161,6 +163,9 @@ export function RepositorySelector({
         }
 
         if (data.githubUsername) {
+          if (githubUsername && githubUsername !== data.githubUsername) {
+            repoCache.clear();
+          }
           setGithubUsername(data.githubUsername);
         }
 

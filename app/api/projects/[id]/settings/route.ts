@@ -3,6 +3,7 @@ import { AuthError, requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { env } from '@/lib/env';
 import { getUserProject } from '@/lib/services/projects';
+import { invalidateProjectContextCache } from '@/lib/services/project-context';
 import {
   encryptWebhookSecret,
   generateWebhookSecret,
@@ -15,6 +16,9 @@ function buildSanitizedSettings(project: any) {
   const webhookUrl = `${env.NEXT_PUBLIC_APP_URL}/api/github/webhooks?projectId=${encodeURIComponent(project.id)}`;
   return {
     projectId: project.id,
+    name: project.name,
+    description: project.description || '',
+    defaultBranch: project.defaultBranch || 'main',
     prChecksEnabled: Boolean(project.prChecksEnabled),
     prCheckAutoPublish: Boolean(project.prCheckAutoPublish),
     hasWebhookSecret: Boolean(project.prWebhookSecretEnc),
@@ -61,12 +65,28 @@ export async function PATCH(
     const body = await request.json().catch(() => ({}));
 
     const updateData: {
+      name?: string;
+      description?: string | null;
+      defaultBranch?: string;
       prChecksEnabled?: boolean;
       prCheckAutoPublish?: boolean;
       prWebhookSecretEnc?: string;
       prWebhookSecretLast4?: string;
     } = {};
 
+    if (typeof body.name === 'string') {
+      const trimmedName = body.name.trim();
+      if (!trimmedName) {
+        return NextResponse.json({ error: 'Project name cannot be empty.' }, { status: 400 });
+      }
+      updateData.name = trimmedName;
+    }
+    if (typeof body.description === 'string') {
+      updateData.description = body.description.trim() || null;
+    }
+    if (typeof body.defaultBranch === 'string' && body.defaultBranch.trim()) {
+      updateData.defaultBranch = body.defaultBranch.trim();
+    }
     if (typeof body.prChecksEnabled === 'boolean') {
       updateData.prChecksEnabled = body.prChecksEnabled;
     }
@@ -103,6 +123,8 @@ export async function PATCH(
       where: { id: existing.id },
       data: updateData,
     });
+
+    invalidateProjectContextCache(existing.id);
 
     return NextResponse.json({
       success: true,

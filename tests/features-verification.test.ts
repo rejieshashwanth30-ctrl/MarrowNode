@@ -22,7 +22,8 @@ import {
 import { DependencyGraphEngine, type DependencyEdge } from '../lib/analysis/graph-engine';
 import { parseSourceFileAST } from '../lib/analysis/ast-parser';
 import { parseTsConfig, resolveImportSpecifier } from '../lib/analysis/path-resolver';
-import { synthesizeAskAnswerPure } from '../lib/services/ai-query';
+import { synthesizeAskAnswerPure, classifyQueryIntent } from '../lib/services/ai-query';
+import { sanitizeProfileForClient } from '../lib/auth';
 import { getSafeErrorResponse } from '../lib/errors';
 import {
   getProjectWorkstationContext,
@@ -43,6 +44,7 @@ import type { FileTreeNode } from '../types';
 import {
   partitionIntoBatches,
   resolveGlobalDependencyGraphFromBatches,
+  classifyRepositoryFile,
   MAX_FILES_PER_BATCH,
   ANALYZER_VERSION,
   type CompactParsedAstSummary,
@@ -1897,5 +1899,97 @@ test('Architecture Graph & Project Structure Visualizer (Ground Truth, Dagre Lay
     assert.ok(appLr.position.x < srcLr.position.x, 'App should be to the left of Src in LR');
     assert.ok(srcLr.position.x < dbLr.position.x, 'Src should be to the left of Db in LR');
   });
+});
+
+// =========================================================================
+// 10. PRODUCTION AUDIT REGRESSION SUITE (Token Hygiene, Coverage, Ask, Graph)
+// =========================================================================
+test('Production Audit: Token sanitization, .d.ts coverage exclusion, Ask routing, and Graph edge deduplication', () => {
+  // 1. Token Sanitization: raw accessToken must NEVER survive into client payloads
+  const rawProfile = {
+    id: 'user_123',
+    supabaseUserId: 'sb_123',
+    email: 'dev@marrownode.online',
+    displayName: 'Dev User',
+    avatarUrl: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    githubConnection: {
+      id: 'gh_conn_1',
+      userId: 'user_123',
+      githubAccountId: '42',
+      githubUsername: 'devuser',
+      avatarUrl: null,
+      accessToken: 'gho_SECRET_NEVER_EXPOSE_TO_CLIENT',
+      connectionStatus: 'connected',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+  };
+  const safeClient = sanitizeProfileForClient(rawProfile)!;
+  assert.equal((safeClient.githubConnection as any).accessToken, undefined);
+  assert.equal(safeClient.githubConnection?.hasToken, true);
+  assert.equal(safeClient.githubConnection?.githubUsername, 'devuser');
+
+  // 2. .d.ts files must not inflate source count vs eligibleSourceFiles
+  assert.equal(classifyRepositoryFile('next-env.d.ts'), 'CONFIG');
+  assert.equal(classifyRepositoryFile('types/global.d.ts'), 'CONFIG');
+  assert.equal(classifyRepositoryFile('src/index.ts'), 'SOURCE');
+
+  // 3. Ask MarrowNode: "Which files import lib/prisma.ts?" -> IMPACT intent with direct consumers
+  assert.equal(classifyQueryIntent('Which files import lib/prisma.ts?'), 'IMPACT');
+  const ctx = makeBaseContext({
+    dependencies: ['@supabase/ssr', '@prisma/client', 'next'],
+    fileTree: [
+      { id: '1', name: 'package.json', path: 'package.json', type: 'file' },
+      { id: '2', name: 'lib/auth.ts', path: 'lib/auth.ts', type: 'file' },
+      { id: '3', name: 'lib/prisma.ts', path: 'lib/prisma.ts', type: 'file' },
+      { id: '4', name: 'app/api/projects/route.ts', path: 'app/api/projects/route.ts', type: 'file' },
+    ],
+  });
+  const edges: DependencyEdge[] = [
+    { id: 'e1', source: 'lib/auth.ts', target: 'lib/prisma.ts', line: 2, relationship: 'imports' },
+    { id: 'e2', source: 'app/api/projects/route.ts', target: 'lib/prisma.ts', line: 3, relationship: 'imports' },
+  ];
+  const importRes = synthesizeAskAnswerPure({
+    context: ctx,
+    dependencyEdges: edges,
+    query: 'Which files import lib/prisma.ts?',
+  });
+  assert.equal(importRes.intent, 'IMPACT');
+  assert.ok(importRes.fact?.includes('2 direct'));
+  assert.ok(importRes.inference?.includes('lib/auth.ts'));
+
+  // 4. Ask MarrowNode: negative auth check + stop-word FILE filtering
+  const clerkRes = synthesizeAskAnswerPure({
+    context: ctx,
+    dependencyEdges: edges,
+    query: 'Why did the developer choose Clerk?',
+  });
+  assert.ok(clerkRes.fact?.startsWith('No.'));
+  assert.ok(clerkRes.unknown?.includes('Clerk'));
+
+  const missingFileRes = synthesizeAskAnswerPure({
+    context: ctx,
+    dependencyEdges: edges,
+    query: 'Where is non_existent_module/ghost.ts?',
+  });
+  assert.equal(missingFileRes.intent, 'FILE');
+  assert.ok(missingFileRes.fact?.includes("couldn't verify"));
+
+  // 5. Files depth graph deduplicates multi-line imports into unique edge IDs
+  const multiImportGraph = buildArchitectureGraphModel({
+    dependencyEdges: [
+      { id: 'e1', source: 'lib/auth.ts', target: 'lib/prisma.ts', line: 1, symbols: ['prisma'] },
+      { id: 'e2', source: 'lib/auth.ts', target: 'lib/prisma.ts', line: 4, symbols: ['PrismaClient'] },
+    ],
+    fileTree: [
+      { id: 'a', name: 'auth.ts', path: 'lib/auth.ts', type: 'file' },
+      { id: 'b', name: 'prisma.ts', path: 'lib/prisma.ts', type: 'file' },
+    ],
+    depthMode: 'files',
+  });
+  assert.equal(multiImportGraph.edges.length, 1);
+  assert.equal(multiImportGraph.edges[0].connectionCount, 2);
 });
 

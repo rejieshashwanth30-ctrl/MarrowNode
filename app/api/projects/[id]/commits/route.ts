@@ -24,9 +24,14 @@ export async function GET(
     const eventType = searchParams.get('type') || 'all';
     const q = searchParams.get('q')?.trim() || '';
 
+    const latestCompleted = project.analyses.find(
+      (a) => a.status === 'COMPLETED' || a.status === 'PARTIALLY_COMPLETED'
+    );
+    const targetBranch = latestCompleted?.branch || project.defaultBranch || 'main';
+
     const where: any = {
       projectId: project.id,
-      branch: project.defaultBranch || 'main',
+      branch: targetBranch,
     };
 
     if (eventType && eventType !== 'all') {
@@ -75,7 +80,7 @@ export async function GET(
       limit,
       totalCount,
       hasMore: page * limit < totalCount,
-      branch: project.defaultBranch || 'main',
+      branch: targetBranch,
       events,
     });
   } catch (error: any) {

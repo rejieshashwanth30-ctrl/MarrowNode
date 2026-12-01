@@ -126,11 +126,14 @@ export function ChangeImpactAnalysis({
     if (initialFile) {
       setSelectedTarget(initialFile);
     } else if (
-      modules.length > 0 &&
       !modules.includes(selectedTarget) &&
       !availableSourceFiles.includes(selectedTarget)
     ) {
-      setSelectedTarget(modules[0]);
+      if (modules.length > 0) {
+        setSelectedTarget(modules[0]);
+      } else if (availableSourceFiles.length > 0) {
+        setSelectedTarget(availableSourceFiles[0]);
+      }
     }
   }, [initialFile, modules, availableSourceFiles, selectedTarget]);
 
@@ -485,9 +488,19 @@ export function ChangeImpactAnalysis({
                 <div key={idx} className="p-3 flex flex-wrap items-center justify-between gap-2 min-w-0">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <FileCode2 className="w-4 h-4 text-forest shrink-0" />
-                    <span className="font-mono text-text-primary dark:text-white break-all min-w-0">
-                      {consumer.path}:{consumer.line}
-                    </span>
+                    {onSelectFile ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectFile(consumer.path)}
+                        className="font-mono text-text-primary dark:text-white hover:text-forest dark:hover:text-[#9AC6A7] hover:underline text-left break-all min-w-0"
+                      >
+                        {consumer.path}:{consumer.line}
+                      </button>
+                    ) : (
+                      <span className="font-mono text-text-primary dark:text-white break-all min-w-0">
+                        {consumer.path}:{consumer.line}
+                      </span>
+                    )}
                   </div>
                   <Badge variant="neutral" size="xs" className="shrink-0 font-mono text-[10px]">
                     {consumer.relationship}
@@ -526,9 +539,19 @@ export function ChangeImpactAnalysis({
                 <div key={idx} className="p-2.5 flex flex-wrap items-center justify-between gap-2 min-w-0">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <Layers className="w-3.5 h-3.5 text-copper shrink-0" />
-                    <span className="font-mono text-text-primary dark:text-white break-all min-w-0">
-                      {tc.path}
-                    </span>
+                    {onSelectFile ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectFile(tc.path)}
+                        className="font-mono text-text-primary dark:text-white hover:text-forest dark:hover:text-[#9AC6A7] hover:underline text-left break-all min-w-0"
+                      >
+                        {tc.path}
+                      </button>
+                    ) : (
+                      <span className="font-mono text-text-primary dark:text-white break-all min-w-0">
+                        {tc.path}
+                      </span>
+                    )}
                   </div>
                   <span className="text-[10px] text-text-muted font-mono shrink-0 break-all">
                     through {tc.via}{tc.depth ? ` (hop ${tc.depth})` : ''}

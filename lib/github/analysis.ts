@@ -157,6 +157,11 @@ export function classifyRepositoryFile(filePath: string): FileClassification {
   const lastDot = lower.lastIndexOf('.');
   const ext = lastDot !== -1 ? lower.substring(lastDot) : '';
 
+  // TypeScript ambient declaration files (.d.ts / .d.mts / .d.cts) are type metadata, not runtime source modules
+  if (lower.endsWith('.d.ts') || lower.endsWith('.d.mts') || lower.endsWith('.d.cts')) {
+    return 'CONFIG';
+  }
+
   if (BINARY_EXTENSIONS.has(ext)) {
     return ['.png', '.jpg', '.jpeg', '.gif', '.ico', '.svg', '.webp'].includes(ext)
       ? 'ASSET'
@@ -849,7 +854,17 @@ export async function initializeResumableAnalysis(params: {
       completedAt: new Date(),
       errorMessage: msg,
     }).catch(() => {});
-    await updateProject(projectId, { analysisStatus: 'FAILED' }).catch(() => {});
+    const priorCompleted = await prisma.analysis.findFirst({
+      where: {
+        projectId,
+        status: { in: ['COMPLETED', 'PARTIALLY_COMPLETED'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true },
+    }).catch(() => null);
+    await updateProject(projectId, {
+      analysisStatus: (priorCompleted?.status as any) || 'FAILED',
+    }).catch(() => {});
     throw err;
   }
 }
@@ -997,7 +1012,7 @@ export async function processAnalysisStep(params: {
                 }
               );
 
-              if (!content) {
+              if (content === null || content === undefined) {
                 failedInBatch.push({
                   path: item.path,
                   reason: 'Empty or unreadable file response from GitHub',
@@ -1233,7 +1248,17 @@ export async function processAnalysisStep(params: {
       completedAt: new Date(),
       errorMessage: msg,
     }).catch(() => {});
-    await updateProject(projectId, { analysisStatus: 'FAILED' }).catch(() => {});
+    const priorCompleted = await prisma.analysis.findFirst({
+      where: {
+        projectId,
+        status: { in: ['COMPLETED', 'PARTIALLY_COMPLETED'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true },
+    }).catch(() => null);
+    await updateProject(projectId, {
+      analysisStatus: (priorCompleted?.status as any) || 'FAILED',
+    }).catch(() => {});
     throw err;
   }
 }
@@ -1371,7 +1396,7 @@ export async function finalizeGlobalGraphAndEvidences(params: {
     const isComponent = mod.toLowerCase().includes('component') || mod.toLowerCase().includes('ui');
     const nodeType = isApi ? 'API' : isDb ? 'Database' : isComponent ? 'Components' : 'Services';
     const fileCount = moduleFileCountMap.get(mod) || 1;
-    const loc = moduleLocMap.get(mod) || fileCount * 45;
+    const loc = moduleLocMap.get(mod) ?? 0;
 
     let fanIn = 0;
     let fanOut = 0;
@@ -1427,7 +1452,7 @@ export async function finalizeGlobalGraphAndEvidences(params: {
   }
 
   // 4. Compute Honest Coverage Metrics (Zero Artificial Caps)
-  const totalSourceFiles = classificationCounts.SOURCE;
+  const totalSourceFiles = discovery.totalSourceFiles ?? classificationCounts.SOURCE;
   const parsedSourceFiles = allParsedAsts.length;
   const failedFilesCount = failedFilesList.filter((f) => f.stage !== 'history_page').length;
   const sourceCoveragePercent =
@@ -1695,12 +1720,15 @@ export async function finalizeGlobalGraphAndEvidences(params: {
   const isPartiallyComplete = failedFilesCount > 0 || historyStatus === 'PARTIAL' || discovery.treeTruncatedByGitHub;
   const finalStatus = isPartiallyComplete ? 'PARTIALLY_COMPLETED' : 'COMPLETED';
 
-  await updateProject(projectId, {
-    primaryLanguage: topLanguage,
-    framework: detectedFramework,
-    database: detectedDatabase || undefined,
-    analysisStatus: finalStatus as any,
-    lastAnalyzedAt: new Date(),
+  await prisma.project.update({
+    where: { id: projectId },
+    data: {
+      primaryLanguage: topLanguage,
+      framework: detectedFramework,
+      database: detectedDatabase,
+      analysisStatus: finalStatus as any,
+      lastAnalyzedAt: new Date(),
+    },
   });
 
   if (latestCommitSha) {

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUser, getOrCreateCurrentProfile } from '@/lib/auth';
+import { getCurrentUser, getOrCreateCurrentProfile, sanitizeProfileForClient } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +17,7 @@ export async function POST() {
     }
 
     const profile = await getOrCreateCurrentProfile(user);
-    return NextResponse.json({ profile });
+    return NextResponse.json({ profile: sanitizeProfileForClient(profile) });
   } catch (error: any) {
     console.error(
       '[Sync Profile Error]:',

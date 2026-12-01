@@ -100,13 +100,13 @@ export function Topbar({
                         if (onSelectProject) onSelectProject(p.id);
                       }}
                       className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 hover:bg-surface-subtle dark:hover:bg-[#1A221D] transition-colors ${
-                        p.name === projectName
+                        p.id === project?.id
                           ? 'font-bold text-forest dark:text-[#9AC6A7]'
                           : 'text-text-primary dark:text-white'
                       }`}
                     >
                       <span className="truncate">{p.name}</span>
-                      {p.name === projectName && (
+                      {p.id === project?.id && (
                         <span className="text-[10px] text-forest dark:text-[#9AC6A7] shrink-0">Active</span>
                       )}
                     </button>
@@ -157,7 +157,7 @@ export function Topbar({
         {/* GitHub link / reconnect button */}
         {gitHubTokenExpired ? (
           <Link
-            href="/auth"
+            href="/auth?reconnect=true"
             aria-label="Reconnect GitHub"
             className="flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans text-amber-700 bg-amber-500/10 border border-amber-500/30 rounded hover:bg-amber-500/20 transition-colors dark:text-amber-300 dark:border-amber-500/40 whitespace-nowrap"
           >

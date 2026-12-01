@@ -1,24 +1,33 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Search, FileCode, Network, GitCommit, HelpCircle, CornerDownLeft, X, Compass, GitPullRequest } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Search, FileCode, Network, GitCommit, HelpCircle, CornerDownLeft, X, Compass, GitPullRequest, Cpu, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
+import type { FileTreeNode } from '@/types';
 
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
+  onToggle?: () => void;
+  fileTree?: FileTreeNode[];
   onSelectAction: (type: 'view' | 'file' | 'query' | 'node', target: string) => void;
 }
 
-export function CommandPalette({ isOpen, onClose, onSelectAction }: CommandPaletteProps) {
+export function CommandPalette({
+  isOpen,
+  onClose,
+  onToggle,
+  fileTree = [],
+  onSelectAction,
+}: CommandPaletteProps) {
   const [query, setQuery] = useState('');
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (isOpen) onClose();
-        else onClose(); // parent handles toggling
+        if (onToggle) onToggle();
+        else if (isOpen) onClose();
       }
       if (e.key === 'Escape' && isOpen) {
         onClose();
@@ -26,28 +35,72 @@ export function CommandPalette({ isOpen, onClose, onSelectAction }: CommandPalet
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, onToggle]);
+
+  useEffect(() => {
+    if (!isOpen) setQuery('');
+  }, [isOpen]);
+
+  const realFiles = useMemo(() => {
+    const paths: string[] = [];
+    const walk = (nodes: FileTreeNode[]) => {
+      for (const n of nodes) {
+        if (n.type === 'file') paths.push(n.path);
+        if (n.children) walk(n.children);
+      }
+    };
+    walk(fileTree);
+    return paths;
+  }, [fileTree]);
 
   if (!isOpen) return null;
 
-  const quickActions = [
-    { type: 'view' as const, label: 'Overview', target: 'overview', category: 'Navigation', icon: <Network className="w-3.5 h-3.5 text-forest" /> },
-    { type: 'view' as const, label: 'Developer Onboarding', target: 'onboarding', category: 'Navigation', icon: <Compass className="w-3.5 h-3.5 text-forest" /> },
-    { type: 'view' as const, label: 'GitHub PR Check', target: 'pull-requests', category: 'Navigation', icon: <GitPullRequest className="w-3.5 h-3.5 text-forest" /> },
-    { type: 'view' as const, label: 'Project Structure', target: 'architecture', category: 'Navigation', icon: <Network className="w-3.5 h-3.5 text-forest" /> },
-    { type: 'view' as const, label: 'Project Files', target: 'explorer', category: 'Navigation', icon: <FileCode className="w-3.5 h-3.5 text-text-muted" /> },
-    { type: 'view' as const, label: 'Project History', target: 'timeline', category: 'Navigation', icon: <GitCommit className="w-3.5 h-3.5 text-copper" /> },
-    { type: 'view' as const, label: 'Ask MarrowNode', target: 'ask', category: 'Navigation', icon: <HelpCircle className="w-3.5 h-3.5 text-forest" /> },
-    { type: 'file' as const, label: 'src/middleware.ts', target: 'src/middleware.ts', category: 'File', icon: <FileCode className="w-3.5 h-3.5 text-forest" />, isCode: true },
-    { type: 'file' as const, label: 'prisma/schema.prisma', target: 'prisma/schema.prisma', category: 'File', icon: <FileCode className="w-3.5 h-3.5 text-copper" />, isCode: true },
-    { type: 'query' as const, label: 'How does authentication work?', target: 'How does authentication work?', category: 'Question', icon: <HelpCircle className="w-3.5 h-3.5 text-forest" /> },
-    { type: 'query' as const, label: 'What database does this project use?', target: 'What database does this project use?', category: 'Question', icon: <HelpCircle className="w-3.5 h-3.5 text-forest" /> },
+  const baseActions: Array<{
+    type: 'view' | 'file' | 'query';
+    label: string;
+    target: string;
+    category: string;
+    icon: React.ReactNode;
+    isCode?: boolean;
+  }> = [
+    { type: 'view', label: 'Overview', target: 'overview', category: 'Navigation', icon: <Network className="w-3.5 h-3.5 text-forest" /> },
+    { type: 'view', label: 'Developer Onboarding', target: 'onboarding', category: 'Navigation', icon: <Compass className="w-3.5 h-3.5 text-forest" /> },
+    { type: 'view', label: 'Project Files', target: 'explorer', category: 'Navigation', icon: <FileCode className="w-3.5 h-3.5 text-text-muted" /> },
+    { type: 'view', label: 'Project Structure', target: 'architecture', category: 'Navigation', icon: <Network className="w-3.5 h-3.5 text-forest" /> },
+    { type: 'view', label: 'Project History', target: 'timeline', category: 'Navigation', icon: <GitCommit className="w-3.5 h-3.5 text-copper" /> },
+    { type: 'view', label: 'Ask MarrowNode', target: 'ask', category: 'Navigation', icon: <HelpCircle className="w-3.5 h-3.5 text-forest" /> },
+    { type: 'view', label: 'Change Impact', target: 'impact', category: 'Navigation', icon: <Cpu className="w-3.5 h-3.5 text-copper" /> },
+    { type: 'view', label: 'GitHub PR Check', target: 'pull-requests', category: 'Navigation', icon: <GitPullRequest className="w-3.5 h-3.5 text-forest" /> },
+    { type: 'view', label: 'Project Evidence', target: 'evidence', category: 'Navigation', icon: <ShieldCheck className="w-3.5 h-3.5 text-forest" /> },
+    { type: 'query', label: 'How does authentication work?', target: 'How does authentication work?', category: 'Question', icon: <HelpCircle className="w-3.5 h-3.5 text-forest" /> },
+    { type: 'query', label: 'What database does this project use?', target: 'What database does this project use?', category: 'Question', icon: <HelpCircle className="w-3.5 h-3.5 text-forest" /> },
   ];
 
-  const filtered = quickActions.filter((a) =>
-    a.label.toLowerCase().includes(query.toLowerCase()) ||
-    a.category.toLowerCase().includes(query.toLowerCase())
+  const qLower = query.trim().toLowerCase();
+  const matchedRealFiles = (qLower
+    ? realFiles.filter((p) => p.toLowerCase().includes(qLower))
+    : realFiles
+  )
+    .slice(0, 12)
+    .map((p) => ({
+      type: 'file' as const,
+      label: p,
+      target: p,
+      category: 'File',
+      icon: <FileCode className="w-3.5 h-3.5 text-forest" />,
+      isCode: true,
+    }));
+
+  const filteredNavAndQueries = baseActions.filter(
+    (a) =>
+      !qLower ||
+      a.label.toLowerCase().includes(qLower) ||
+      a.category.toLowerCase().includes(qLower)
   );
+
+  const filtered = qLower
+    ? [...matchedRealFiles, ...filteredNavAndQueries]
+    : [...filteredNavAndQueries, ...matchedRealFiles.slice(0, 4)];
 
   return (
     <div className="fixed inset-0 z-50 bg-charcoal/50 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-24 px-4 select-none font-sans">

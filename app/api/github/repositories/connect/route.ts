@@ -48,8 +48,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 4. Server-Side Authorization: Verify caller has real access to this repository on GitHub
-    const repoDetails = await fetchRepositoryDetails(token, owner, name);
+    // 4. Server-Side Authorization: Verify caller has real access to this repository on GitHub (strictly scoped per user)
+    const repoDetails = await fetchRepositoryDetails(token, owner, name, profile.id);
 
     // 5. Deactivate other projects for this user to guarantee single active project context
     await prisma.project.updateMany({

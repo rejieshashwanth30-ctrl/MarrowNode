@@ -28,6 +28,9 @@ interface MobileNavigationProps {
   onSelectView: (view: DashboardView) => void;
   isOpen: boolean;
   onClose: () => void;
+  project?: { id: string; name: string; githubOwner?: string | null } | null;
+  projects?: Array<{ id: string; name: string; githubOwner?: string | null }>;
+  onSelectProject?: (projectId: string) => void;
   user: {
     displayName?: string | null;
     email?: string | null;
@@ -44,6 +47,9 @@ export function MobileNavigation({
   onSelectView,
   isOpen,
   onClose,
+  project,
+  projects = [],
+  onSelectProject,
   user,
 }: MobileNavigationProps) {
   const router = useRouter();
@@ -138,6 +144,46 @@ export function MobileNavigation({
                   <X className="w-4 h-4" />
                 </button>
               </div>
+
+              {/* Mobile Project Switcher */}
+              {projects.length > 0 && (
+                <div className="pt-3 pb-1 border-b border-border dark:border-[#2C3930] space-y-1">
+                  <div className="px-1 text-[10px] uppercase font-semibold tracking-wider text-text-muted">
+                    Active Project
+                  </div>
+                  {projects.length > 1 && onSelectProject ? (
+                    <div className="space-y-1 max-h-36 overflow-y-auto">
+                      {projects.map((p) => {
+                        const isCur = p.id === project?.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              onSelectProject(p.id);
+                              onClose();
+                            }}
+                            className={`w-full text-left px-2.5 py-1.5 rounded text-xs flex items-center justify-between gap-2 ${
+                              isCur
+                                ? 'bg-forest/15 text-forest dark:text-[#9AC6A7] font-semibold'
+                                : 'text-text-secondary hover:bg-surface-muted dark:text-[#C6CDC7]'
+                            }`}
+                          >
+                            <span className="truncate">
+                              {p.githubOwner ? `${p.githubOwner}/${p.name}` : p.name}
+                            </span>
+                            {isCur && <span className="text-[10px] shrink-0">Active</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="px-2 py-1 text-xs font-medium text-text-primary dark:text-white truncate">
+                      {project?.githubOwner ? `${project.githubOwner}/${project.name}` : project?.name}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Navigation Items */}
               <div className="py-3 space-y-1">

@@ -148,22 +148,44 @@ export default function OnboardingPage() {
       );
     }, 600);
 
-    // Trigger deterministic analysis in background
+    // Trigger real resumable analysis & step through batches until completion
     try {
-      fetch(`/api/projects/${projectId}/analyze`, { method: 'POST' })
-        .then(() => {
-          setIndexingStages((prev) =>
-            prev.map((s) => ({ ...s, status: 'completed' }))
-          );
-          setIsCompleted(true);
-        })
-        .catch(() => {
-          setIndexingStages((prev) =>
-            prev.map((s) => ({ ...s, status: 'completed' }))
-          );
-          setIsCompleted(true);
+      const startRes = await fetch(`/api/projects/${encodeURIComponent(projectId)}/analyze`, {
+        method: 'POST',
+      });
+      const startData = await startRes.json().catch(() => ({}));
+      if (!startRes.ok) {
+        setErrorMessage(startData?.error || 'Could not start analysis. You can open the dashboard to retry.');
+        setIsCompleted(true);
+        return;
+      }
+
+      let completed = Boolean(startData.completed);
+      const analysisId = startData.analysisId;
+      for (let i = 0; i < 40 && !completed && analysisId; i++) {
+        const stepRes = await fetch(`/api/projects/${encodeURIComponent(projectId)}/analyze/step`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ analysisId }),
         });
-    } catch (_) {
+        const stepData = await stepRes.json().catch(() => ({}));
+        if (!stepRes.ok) {
+          break;
+        }
+        completed = Boolean(stepData.completed);
+        if (!completed) {
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
+
+      setIndexingStages((prev) =>
+        prev.map((s) => ({ ...s, status: 'completed' }))
+      );
+      setIsCompleted(true);
+    } catch {
+      setIndexingStages((prev) =>
+        prev.map((s) => ({ ...s, status: 'completed' }))
+      );
       setIsCompleted(true);
     }
   };

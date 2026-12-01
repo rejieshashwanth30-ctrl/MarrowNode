@@ -830,7 +830,7 @@ export async function fetchRepoFileContent(
         encoding: string;
       }>(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}${queryParam}`, token);
 
-      if (data.encoding === 'base64' && data.content) {
+      if (data.encoding === 'base64' && typeof data.content === 'string') {
         return Buffer.from(data.content.replace(/\n/g, ''), 'base64').toString('utf8');
       }
       return null;

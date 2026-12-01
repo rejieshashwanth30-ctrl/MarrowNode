@@ -101,15 +101,13 @@ export function PullRequestListPanel({
       setPrChecksEnabled(Boolean(data.project?.prChecksEnabled));
       setGithubWarning(data.githubError || null);
 
-      if (loadedChecks.length > 0 && !selectedCheckId) {
-        setSelectedCheckId(loadedChecks[0].id);
-      }
+      setSelectedCheckId((prev) => prev || (loadedChecks.length > 0 ? loadedChecks[0].id : null));
     } catch (err: any) {
       setError(err?.message || 'Unable to load PR checks.');
     } finally {
       setLoading(false);
     }
-  }, [projectId, selectedCheckId]);
+  }, [projectId]);
 
   useEffect(() => {
     if (projectId && hasProject) {

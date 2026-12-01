@@ -90,8 +90,13 @@ export function classifyQueryIntent(query: string): QueryIntent {
     q.includes('consumers of') ||
     q.includes('who imports') ||
     q.includes('what imports') ||
+    q.includes('which files import') ||
+    q.includes('what files import') ||
+    q.includes('files importing') ||
+    q.includes('which modules import') ||
     q.includes('who uses') ||
     q.includes('what uses') ||
+    q.includes('which files use') ||
     q.includes('imported by')
   ) {
     return 'IMPACT';
@@ -414,6 +419,39 @@ export function synthesizeAskAnswerPure(params: {
         /(supabase|auth|clerk|lucia|jose|jsonwebtoken|passport|oauth)/i.test(d)
       );
 
+      // Specific auth provider check (e.g., asking if project uses Clerk/Auth0/Firebase when Supabase is used)
+      const queriedAuthProviders = [
+        { key: 'Clerk', re: /\bclerk\b/, matches: authDeps.some((d) => /clerk/i.test(d)) || authFiles.some((f) => /clerk/i.test(f)) },
+        { key: 'NextAuth', re: /\bnext[- ]?auth\b/, matches: authDeps.some((d) => /next-auth/i.test(d)) || authFiles.some((f) => /nextauth/i.test(f)) },
+        { key: 'Auth0', re: /\bauth0\b/, matches: authDeps.some((d) => /auth0/i.test(d)) || authFiles.some((f) => /auth0/i.test(f)) },
+        { key: 'Firebase Auth', re: /\bfirebase\b/, matches: authDeps.some((d) => /firebase/i.test(d)) || authFiles.some((f) => /firebase/i.test(f)) },
+        { key: 'Lucia', re: /\blucia\b/, matches: authDeps.some((d) => /lucia/i.test(d)) || authFiles.some((f) => /lucia/i.test(f)) },
+        { key: 'Supabase', re: /\bsupabase\b/, matches: authDeps.some((d) => /supabase/i.test(d)) || authFiles.some((f) => /supabase/i.test(f)) },
+      ];
+      const specificAuth = queriedAuthProviders.find((item) => item.re.test(q));
+
+      if (specificAuth && !specificAuth.matches) {
+        if (authFiles.length > 0 || authDeps.length > 0) {
+          const detectedProvider = authDeps.some((d) => d.includes('supabase')) || authFiles.some((f) => f.includes('supabase'))
+            ? 'Supabase Auth / SSR'
+            : authDeps[0] || 'server auth handlers';
+          fact = `No. The analyzed repository does not use ${specificAuth.key}; authentication is handled via ${detectedProvider}.`;
+          inference = `Verified across ${authDeps.length} auth package(s) and ${authFiles.length} auth-related file(s).`;
+          unknown = isMotivationQuery
+            ? `No documentation or package evidence exists for ${specificAuth.key}, and the reason ${detectedProvider} was selected is not documented unless stated in README or commits.`
+            : 'External auth rules outside version-controlled code cannot be seen statically.';
+        } else {
+          fact = `No. No ${specificAuth.key} packages or authentication handlers were found in the analyzed repository (${parsedScopeStr}).`;
+          unknown = 'Authentication may reside in an external gateway or unparsed files.';
+          confidence = 'Medium';
+        }
+        authFiles.slice(0, 3).forEach((f) => citations.push({ path: f, label: f, type: 'File' }));
+        if (citations.length === 0 && existingManifest) {
+          citations.push({ path: existingManifest, label: existingManifest, type: 'Manifest' });
+        }
+        break;
+      }
+
       if (authFiles.length > 0 || authDeps.length > 0) {
         const provider = authDeps.some((d) => d.includes('supabase')) || authFiles.some((f) => f.includes('supabase'))
           ? 'Supabase Auth / SSR'
@@ -497,7 +535,7 @@ export function synthesizeAskAnswerPure(params: {
       // Clean target path extraction
       const stripped = trimmed
         .replace(
-          /^(?:what\s+breaks\s+if\s+i\s+change|what\s+depends\s+on|blast\s+radius\s+of|impact\s+of|what\s+uses|who\s+uses|what\s+imports|who\s+imports|consumers\s+of)\s+/i,
+          /^(?:which\s+files\s+import|what\s+files\s+import|files\s+importing|which\s+modules\s+import|which\s+files\s+use|what\s+breaks\s+if\s+i\s+change|what\s+depends\s+on|blast\s+radius\s+of|impact\s+of|what\s+uses|who\s+uses|what\s+imports|who\s+imports|consumers\s+of)\s+/i,
           ''
         )
         .replace(/[?'"`]/g, '')
@@ -691,10 +729,19 @@ export function synthesizeAskAnswerPure(params: {
     }
 
     case 'FILE': {
-      const tokens = q.split(/\s+/).filter((w) => w.length > 2);
-      const matchedFiles = allFiles.filter((f) =>
-        tokens.some((t) => f.toLowerCase().includes(t.replace(/[`'"]/g, '')))
-      );
+      const fileStopWords = new Set([
+        'where', 'what', 'which', 'when', 'does', 'this', 'that', 'with', 'from',
+        'about', 'show', 'find', 'look', 'file', 'files', 'code', 'exist', 'exists',
+        'implemented', 'located', 'defined', 'have', 'here', 'there', 'please',
+      ]);
+      const tokens = q
+        .split(/\s+/)
+        .map((w) => w.replace(/^[`'"([{]+|[`'")\]}?!.,:;]+$/g, ''))
+        .filter((w) => w.length > 2 && !fileStopWords.has(w));
+      const matchedFiles =
+        tokens.length > 0
+          ? allFiles.filter((f) => tokens.some((t) => f.toLowerCase().includes(t)))
+          : [];
       if (matchedFiles.length > 0) {
         fact = `Matching repository files found:\n${matchedFiles
           .slice(0, 6)
@@ -741,6 +788,13 @@ export function synthesizeAskAnswerPure(params: {
           unknown = `No dependency or file reference matching "${rawSubject}" was found.`;
           confidence = 'Low';
         }
+        break;
+      }
+
+      if (!context.latestAnalysis && allFiles.length === 0) {
+        fact = `Project "${context.project.name}" has not been analyzed yet.`;
+        unknown = 'Run analysis on this repository first so MarrowNode can inspect its files, dependencies, architecture, and commit history.';
+        confidence = 'Low';
         break;
       }
 

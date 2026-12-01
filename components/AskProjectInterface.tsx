@@ -24,6 +24,7 @@ import {
 
 interface AskProjectInterfaceProps {
   projectId?: string;
+  initialQuery?: string;
   hasAnalyzedProject?: boolean;
   hasProject?: boolean;
   isAnalyzing?: boolean;
@@ -55,16 +56,23 @@ const SUGGESTED_QUERIES = [
 
 export function AskProjectInterface({
   projectId,
+  initialQuery,
   hasAnalyzedProject = false,
   hasProject = false,
   isAnalyzing = false,
   onInspectFile,
   onConnectRepo,
 }: AskProjectInterfaceProps) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery || '');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+
+  React.useEffect(() => {
+    if (initialQuery) {
+      setQuery(initialQuery);
+    }
+  }, [initialQuery]);
 
   // Auto-resize textarea to fit content comfortably without horizontal overflow
   React.useEffect(() => {
