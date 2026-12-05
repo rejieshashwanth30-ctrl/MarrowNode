@@ -78,6 +78,7 @@ import {
 } from '../lib/mcp/service';
 import { validateProjectPath, sanitizeMcpOutput } from '../lib/mcp/security';
 import { deriveMcpConnectionStatus } from '../lib/mcp/status';
+import manifest from '../app/manifest';
 import { invalidateProjectContextCache } from '../lib/services/project-context';
 
 function makeBaseContext(overrides?: Partial<ProjectWorkstationContext>): ProjectWorkstationContext {
@@ -2816,5 +2817,72 @@ test('Sidebar MCP / AI Agents: Navigation wiring, route guard, Settings single-s
     ]).label,
     'Token expired'
   );
+});
+
+// =========================================================================
+// 13. PWA MANIFEST, SQUARE BRANDED ICONS & SECURITY SERVICE WORKER TESTS
+// =========================================================================
+test('MarrowNode PWA: Manifest spec, square PNG icons, SW auth/API bypass, and install UX wiring', () => {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+
+  // 1. Validate Web App Manifest output
+  const mf = manifest();
+  assert.equal(mf.name, 'MarrowNode');
+  assert.equal(mf.short_name, 'MarrowNode');
+  assert.equal(mf.display, 'standalone');
+  assert.equal(mf.orientation, 'any');
+  assert.equal(mf.start_url, '/');
+  assert.equal(mf.scope, '/');
+  assert.equal(JSON.stringify(mf).includes('localhost'), false);
+  assert.equal(JSON.stringify(mf).includes('vercel.app'), false);
+
+  // 2. Verify physical square PNG icons & Apple touch icon exist with exact dimensions
+  const checkPngDimensions = (relPath: string, expectedSize: number) => {
+    const abs = path.join(repoRoot, relPath);
+    assert.ok(fs.existsSync(abs), `Missing icon file: ${relPath}`);
+    const buf = fs.readFileSync(abs);
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    assert.equal(width, expectedSize, `${relPath} width must be ${expectedSize}`);
+    assert.equal(height, expectedSize, `${relPath} height must be ${expectedSize}`);
+  };
+  checkPngDimensions('public/icons/icon-192.png', 192);
+  checkPngDimensions('public/icons/icon-512.png', 512);
+  checkPngDimensions('public/icons/icon-maskable-512.png', 512);
+  checkPngDimensions('public/apple-touch-icon.png', 180);
+
+  // 3. Validate Service Worker security rules (never cache API/Auth/RSC, logout cache wipe, safe updates)
+  const swSrc = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes("url.pathname.startsWith('/api/')"));
+  assert.ok(swSrc.includes("url.pathname.startsWith('/auth')"));
+  assert.ok(swSrc.includes("request.headers.has('RSC')"));
+  assert.ok(swSrc.includes('SKIP_WAITING'));
+  assert.ok(swSrc.includes('CLEAR_CACHES'));
+  assert.ok(swSrc.includes("caches.match('/offline')"));
+
+  // 4. Verify offline fallback, headers, middleware exclusions, metadata & UI integration
+  const offlineSrc = fs.readFileSync(path.join(repoRoot, 'app', 'offline', 'page.tsx'), 'utf8');
+  assert.ok(offlineSrc.includes("You&apos;re offline") || offlineSrc.includes("You're offline"));
+  assert.ok(offlineSrc.includes('Reconnect to continue using MarrowNode'));
+
+  const nextConfigSrc = fs.readFileSync(path.join(repoRoot, 'next.config.mjs'), 'utf8');
+  assert.ok(nextConfigSrc.includes("source: '/sw.js'") && nextConfigSrc.includes('Service-Worker-Allowed'));
+
+  const layoutSrc = fs.readFileSync(path.join(repoRoot, 'app', 'layout.tsx'), 'utf8');
+  assert.ok(layoutSrc.includes("manifest: '/manifest.webmanifest'"));
+  assert.ok(layoutSrc.includes("metadataBase: new URL('https://www.marrownode.online')"));
+  assert.ok(layoutSrc.includes('<PwaProvider>'));
+
+  const topbarSrc = fs.readFileSync(path.join(repoRoot, 'components', 'Topbar.tsx'), 'utf8');
+  assert.ok(topbarSrc.includes('canInstall && !isStandalone'));
+  assert.ok(topbarSrc.includes('Install App'));
+
+  const settingsSrc = fs.readFileSync(path.join(repoRoot, 'components', 'ProjectSettings.tsx'), 'utf8');
+  assert.ok(settingsSrc.includes("id: 'app', label: 'App'"));
+  assert.ok(settingsSrc.includes('Install MarrowNode'));
+
+  const sidebarSrc = fs.readFileSync(path.join(repoRoot, 'components', 'Sidebar.tsx'), 'utf8');
+  assert.ok(sidebarSrc.includes('clearPwaCachesOnSignOut'));
+  assert.ok(sidebarSrc.includes("id: 'mcp'"), 'Existing MCP sidebar entry must remain intact');
 });
 

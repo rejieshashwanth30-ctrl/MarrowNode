@@ -5,6 +5,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useTheme } from '@/components/ThemeProvider';
+import { usePwa } from '@/components/PwaProvider';
 import {
   Settings,
   Github,
@@ -21,6 +22,8 @@ import {
   KeyRound,
   Plug,
   ArrowRight,
+  Download,
+  MonitorSmartphone,
 } from 'lucide-react';
 
 interface ProjectSettingsProps {
@@ -37,7 +40,8 @@ interface ProjectSettingsProps {
 
 export function ProjectSettings({ project, onProjectUpdated, onNavigateToMcp }: ProjectSettingsProps) {
   const { theme, setTheme } = useTheme();
-  const [activeTab, setActiveTab] = useState<'general' | 'analysis' | 'github' | 'mcp' | 'appearance'>('general');
+  const { isStandalone, canInstall, platformHint, promptInstall } = usePwa();
+  const [activeTab, setActiveTab] = useState<'general' | 'analysis' | 'github' | 'mcp' | 'appearance' | 'app'>('general');
   const [savedNotice, setSavedNotice] = useState(false);
   const [projectName, setProjectName] = useState(project?.name || '');
   const [description, setDescription] = useState(project?.description || '');
@@ -188,6 +192,7 @@ export function ProjectSettings({ project, onProjectUpdated, onNavigateToMcp }: 
           { id: 'github', label: 'GitHub & PR Check' },
           { id: 'mcp', label: 'MCP / AI Agents' },
           { id: 'appearance', label: 'Appearance' },
+          { id: 'app', label: 'App' },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -513,6 +518,96 @@ export function ProjectSettings({ project, onProjectUpdated, onNavigateToMcp }: 
                   <span>{m.label}</span>
                 </button>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 6: Installable App (PWA) */}
+        {activeTab === 'app' && (
+          <div className="space-y-4 max-w-xl font-sans">
+            <div className="p-4 rounded border border-border bg-surface-subtle/50 dark:bg-[#151C17] dark:border-[#2C3930] space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-xs font-semibold text-text-primary dark:text-white">
+                  <MonitorSmartphone className="w-4 h-4 text-forest dark:text-[#88B094]" />
+                  <span>Install MarrowNode</span>
+                </div>
+                <Badge
+                  variant={isStandalone ? 'success' : canInstall ? 'forest' : 'neutral'}
+                  size="xs"
+                >
+                  {isStandalone
+                    ? 'Already installed'
+                    : canInstall
+                    ? 'Available to install'
+                    : 'Installation unavailable'}
+                </Badge>
+              </div>
+
+              <p className="text-xs text-text-muted leading-relaxed">
+                Install MarrowNode on your device for a faster, app-like experience in its own standalone window.
+              </p>
+
+              {canInstall && !isStandalone && (
+                <div>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      void promptInstall();
+                    }}
+                    className="gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Install MarrowNode</span>
+                  </Button>
+                </div>
+              )}
+
+              {isStandalone && (
+                <div className="flex items-center gap-2 text-xs text-forest dark:text-[#86EFAC] font-medium">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>MarrowNode is currently running in standalone app mode.</span>
+                </div>
+              )}
+
+              {!isStandalone && !canInstall && (
+                <div className="pt-2 border-t border-border/80 dark:border-[#2C3930] space-y-2 text-xs">
+                  <div className="font-semibold text-text-primary dark:text-white">
+                    How to install
+                  </div>
+                  {(platformHint === 'desktop' || platformHint === 'unknown') && (
+                    <div className="space-y-0.5">
+                      <div className="font-medium text-text-secondary dark:text-[#DCE5DF]">
+                        Windows / Desktop
+                      </div>
+                      <p className="text-text-muted">
+                        Use the browser&apos;s Install button in the address bar.
+                      </p>
+                    </div>
+                  )}
+                  {(platformHint === 'android' || platformHint === 'unknown') && (
+                    <div className="space-y-0.5">
+                      <div className="font-medium text-text-secondary dark:text-[#DCE5DF]">
+                        Android
+                      </div>
+                      <p className="text-text-muted">
+                        Use the browser&apos;s Install App / Add to Home Screen option.
+                      </p>
+                    </div>
+                  )}
+                  {(platformHint === 'ios' || platformHint === 'unknown') && (
+                    <div className="space-y-0.5">
+                      <div className="font-medium text-text-secondary dark:text-[#DCE5DF]">
+                        iPhone / iPad
+                      </div>
+                      <p className="text-text-muted">
+                        Use Share → Add to Home Screen when supported.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { MarrowNodeLogo } from '@/components/MarrowNodeLogo';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useTheme } from '@/components/ThemeProvider';
+import { createClient } from '@/utils/supabase/client';
+import { isRunningStandalone } from '@/lib/pwa/helpers';
 import {
   Github,
   ArrowRight,
@@ -28,9 +31,33 @@ import {
 } from 'lucide-react';
 
 export default function LandingPage() {
+  const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
   const [activePreviewTab, setActivePreviewTab] = useState<'overview' | 'intelligence' | 'architecture'>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // When launched directly as an installed standalone PWA while already signed in,
+  // open straight into the dashboard while preserving normal browser landing visits.
+  useEffect(() => {
+    if (!isRunningStandalone()) return;
+    let active = true;
+    (async () => {
+      try {
+        const supabase = createClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (active && session) {
+          router.replace('/dashboard');
+        }
+      } catch {
+        // keep normal entry flow cleanly
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   const scrollToSection = (id: string) => {
     setMobileMenuOpen(false);

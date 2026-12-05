@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { useTheme } from '@/components/ThemeProvider';
+import { usePwa } from '@/components/PwaProvider';
 import { MarrowNodeLogo } from '@/components/MarrowNodeLogo';
 import {
   Search,
@@ -12,6 +13,7 @@ import {
   X,
   Github,
   ChevronDown,
+  Download,
 } from 'lucide-react';
 
 interface TopbarProps {
@@ -38,6 +40,7 @@ export function Topbar({
   gitHubTokenExpired = false,
 }: TopbarProps) {
   const { resolvedTheme, setTheme } = useTheme();
+  const { canInstall, isStandalone, promptInstall } = usePwa();
   const [dropdownOpen, setDropdownOpen] = React.useState(false);
 
   const toggleTheme = () => {
@@ -138,6 +141,23 @@ export function Topbar({
             ⌘K
           </kbd>
         </button>
+
+        {/* Subtle Install App action when browser exposes valid install capability */}
+        {canInstall && !isStandalone && (
+          <button
+            type="button"
+            onClick={() => {
+              void promptInstall();
+            }}
+            aria-label="Install MarrowNode"
+            title="Install MarrowNode as an app"
+            className="flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-medium text-forest bg-forest/10 border border-forest/30 rounded hover:bg-forest/15 transition-colors dark:text-[#9AC6A7] dark:bg-forest/20 dark:border-[#3D5947] whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Install App</span>
+            <span className="sm:hidden">Install</span>
+          </button>
+        )}
 
         {/* Theme toggle */}
         <button

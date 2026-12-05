@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { MarrowNodeLogo } from '@/components/MarrowNodeLogo';
 import { createClient } from '@/utils/supabase/client';
+import { clearPwaCachesOnSignOut } from '@/lib/pwa/helpers';
 import {
   LayoutDashboard,
   FolderTree,
@@ -55,6 +56,7 @@ export function Sidebar({ activeView, onSelectView, user, collapsed = false }: S
 
   const handleSignOut = async () => {
     try {
+      clearPwaCachesOnSignOut();
       const supabase = createClient();
       await supabase.auth.signOut();
       await fetch('/api/auth/signout', { method: 'POST' });
