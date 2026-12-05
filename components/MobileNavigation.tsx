@@ -21,6 +21,7 @@ import {
   User as UserIcon,
   Compass,
   GitPullRequest,
+  Plug,
 } from 'lucide-react';
 
 interface MobileNavigationProps {
@@ -82,6 +83,7 @@ export function MobileNavigation({
     { id: 'impact', label: 'Change Impact', icon: <Cpu className="w-5 h-5" /> },
     { id: 'pull-requests', label: 'PR Check', icon: <GitPullRequest className="w-5 h-5" /> },
     { id: 'evidence', label: 'Evidence', icon: <ShieldCheck className="w-5 h-5" /> },
+    { id: 'mcp', label: 'MCP / AI Agents', icon: <Plug className="w-5 h-5" /> },
     { id: 'settings', label: 'Settings', icon: <Settings className="w-5 h-5" /> },
   ];
 

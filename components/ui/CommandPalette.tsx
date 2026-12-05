@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Search, FileCode, Network, GitCommit, HelpCircle, CornerDownLeft, X, Compass, GitPullRequest, Cpu, ShieldCheck } from 'lucide-react';
+import { Search, FileCode, Network, GitCommit, HelpCircle, CornerDownLeft, X, Compass, GitPullRequest, Cpu, ShieldCheck, Plug } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import type { FileTreeNode } from '@/types';
 
@@ -72,6 +72,7 @@ export function CommandPalette({
     { type: 'view', label: 'Change Impact', target: 'impact', category: 'Navigation', icon: <Cpu className="w-3.5 h-3.5 text-copper" /> },
     { type: 'view', label: 'GitHub PR Check', target: 'pull-requests', category: 'Navigation', icon: <GitPullRequest className="w-3.5 h-3.5 text-forest" /> },
     { type: 'view', label: 'Project Evidence', target: 'evidence', category: 'Navigation', icon: <ShieldCheck className="w-3.5 h-3.5 text-forest" /> },
+    { type: 'view', label: 'MCP / AI Agents', target: 'mcp', category: 'Navigation', icon: <Plug className="w-3.5 h-3.5 text-forest" /> },
     { type: 'query', label: 'How does authentication work?', target: 'How does authentication work?', category: 'Question', icon: <HelpCircle className="w-3.5 h-3.5 text-forest" /> },
     { type: 'query', label: 'What database does this project use?', target: 'What database does this project use?', category: 'Question', icon: <HelpCircle className="w-3.5 h-3.5 text-forest" /> },
   ];

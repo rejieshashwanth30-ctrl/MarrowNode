@@ -77,6 +77,7 @@ import {
   mcpAskProject,
 } from '../lib/mcp/service';
 import { validateProjectPath, sanitizeMcpOutput } from '../lib/mcp/security';
+import { deriveMcpConnectionStatus } from '../lib/mcp/status';
 import { invalidateProjectContextCache } from '../lib/services/project-context';
 
 function makeBaseContext(overrides?: Partial<ProjectWorkstationContext>): ProjectWorkstationContext {
@@ -2702,5 +2703,118 @@ test('MarrowNode MCP: Auth, Multi-User Isolation, All 9 Tools, Prompt-Injection 
     await revokeAllUserMcpTokens(userAId).catch(() => {});
     await prisma.user.deleteMany({ where: { id: { in: [userAId, userBId] } } }).catch(() => {});
   }
+});
+
+// =========================================================================
+// 12. SIDEBAR MCP NAVIGATION, DEDUPLICATION & HONEST STATUS TESTS
+// =========================================================================
+test('Sidebar MCP / AI Agents: Navigation wiring, route guard, Settings single-source-of-truth & honest status derivation', () => {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+
+  // 1. Sidebar & MobileNavigation contain MCP / AI Agents after Evidence and before Settings
+  const sidebarSrc = fs.readFileSync(path.join(repoRoot, 'components', 'Sidebar.tsx'), 'utf8');
+  const mobileSrc = fs.readFileSync(path.join(repoRoot, 'components', 'MobileNavigation.tsx'), 'utf8');
+  const paletteSrc = fs.readFileSync(path.join(repoRoot, 'components', 'ui', 'CommandPalette.tsx'), 'utf8');
+  const dashSrc = fs.readFileSync(path.join(repoRoot, 'app', 'dashboard', 'page.tsx'), 'utf8');
+  const mcpRouteSrc = fs.readFileSync(path.join(repoRoot, 'app', 'dashboard', 'mcp', 'page.tsx'), 'utf8');
+  const settingsSrc = fs.readFileSync(path.join(repoRoot, 'components', 'ProjectSettings.tsx'), 'utf8');
+  const mcpPageSrc = fs.readFileSync(path.join(repoRoot, 'components', 'McpAgentsDashboard.tsx'), 'utf8');
+
+  assert.ok(sidebarSrc.includes("id: 'mcp'"), 'Sidebar must expose mcp view ID');
+  assert.ok(sidebarSrc.includes("label: 'MCP / AI Agents'"), 'Sidebar must show MCP / AI Agents');
+  assert.ok(
+    sidebarSrc.indexOf("id: 'evidence'") < sidebarSrc.indexOf("id: 'mcp'"),
+    'MCP / AI Agents must appear after Evidence in Sidebar'
+  );
+  assert.ok(mobileSrc.includes("id: 'mcp'") && mobileSrc.includes("label: 'MCP / AI Agents'"));
+  assert.ok(
+    mobileSrc.indexOf("id: 'evidence'") < mobileSrc.indexOf("id: 'mcp'") &&
+      mobileSrc.indexOf("id: 'mcp'") < mobileSrc.indexOf("id: 'settings'"),
+    'MobileNavigation drawer order must place MCP / AI Agents between Evidence and Settings'
+  );
+  assert.ok(paletteSrc.includes("target: 'mcp'"));
+
+  // 2. Dashboard view routing & dedicated /dashboard/mcp server auth route wrapper
+  assert.ok(dashSrc.includes("activeView === 'mcp'") && dashSrc.includes('<McpAgentsDashboard'));
+  assert.ok(dashSrc.includes("'mcp'"), 'validViews must include mcp query param support');
+  assert.ok(mcpRouteSrc.includes('getCurrentUser') && mcpRouteSrc.includes("redirect('/auth')"));
+  assert.ok(mcpRouteSrc.includes("redirect('/dashboard?view=mcp')"));
+
+  // 3. ProjectSettings deduplication: Settings must link to MCP view without duplicating token CRUD fetches
+  assert.equal(settingsSrc.includes('/api/mcp/tokens'), false, 'ProjectSettings must not duplicate /api/mcp/tokens CRUD');
+  assert.ok(settingsSrc.includes('onNavigateToMcp'), 'ProjectSettings should delegate to dedicated MCP view');
+
+  // 4. Placeholder hygiene: UI must use placeholders only, never live secrets
+  assert.ok(mcpPageSrc.includes('Bearer <YOUR_MARROWNODE_MCP_TOKEN>'));
+  assert.ok(mcpPageSrc.includes('https://www.marrownode.online/api/mcp'));
+  assert.ok(mcpPageSrc.includes('mcp/bin.cjs'));
+  assert.equal(/\bmn_mcp_[A-Za-z0-9_-]{12,}\b/.test(mcpPageSrc), false, 'Must not hardcode real MCP tokens');
+
+  // 5. Honest status derivation: never fabricates Connected state
+  assert.equal(deriveMcpConnectionStatus([]).label, 'Token required');
+  assert.equal(
+    deriveMcpConnectionStatus([
+      {
+        id: 't1',
+        name: 'Test',
+        tokenPrefix: 'mn_mcp_abcd…',
+        projectId: null,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        lastUsedAt: null,
+        revokedAt: null,
+        createdAt: new Date().toISOString(),
+        isActive: true,
+      },
+    ]).label,
+    'Ready to connect'
+  );
+  assert.equal(
+    deriveMcpConnectionStatus([
+      {
+        id: 't2',
+        name: 'Used',
+        tokenPrefix: 'mn_mcp_abcd…',
+        projectId: null,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        lastUsedAt: new Date().toISOString(),
+        revokedAt: null,
+        createdAt: new Date().toISOString(),
+        isActive: true,
+      },
+    ]).label,
+    'Token active'
+  );
+  assert.equal(
+    deriveMcpConnectionStatus([
+      {
+        id: 't3',
+        name: 'Revoked',
+        tokenPrefix: 'mn_mcp_abcd…',
+        projectId: null,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        lastUsedAt: null,
+        revokedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+        isActive: false,
+      },
+    ]).label,
+    'Token revoked'
+  );
+  assert.equal(
+    deriveMcpConnectionStatus([
+      {
+        id: 't4',
+        name: 'Expired',
+        tokenPrefix: 'mn_mcp_abcd…',
+        projectId: null,
+        expiresAt: new Date(Date.now() - 86400000).toISOString(),
+        lastUsedAt: null,
+        revokedAt: null,
+        createdAt: new Date(Date.now() - 172800000).toISOString(),
+        isActive: false,
+      },
+    ]).label,
+    'Token expired'
+  );
 });
 

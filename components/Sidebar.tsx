@@ -19,6 +19,7 @@ import {
   User as UserIcon,
   Compass,
   GitPullRequest,
+  Plug,
 } from 'lucide-react';
 
 export type DashboardView =
@@ -31,6 +32,7 @@ export type DashboardView =
   | 'impact'
   | 'pull-requests'
   | 'evidence'
+  | 'mcp'
   | 'settings';
 
 interface SidebarProps {
@@ -115,6 +117,12 @@ export function Sidebar({ activeView, onSelectView, user, collapsed = false }: S
       label: 'Evidence',
       description: 'See the files, commits, and packages behind the analysis',
       icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'mcp',
+      label: 'MCP / AI Agents',
+      description: 'Connect AI coding agents to MarrowNode verified project context',
+      icon: <Plug className="w-4 h-4 shrink-0" />,
     },
   ];
 

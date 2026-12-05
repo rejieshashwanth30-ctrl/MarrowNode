@@ -20,6 +20,7 @@ import { AskProjectInterface } from '@/components/AskProjectInterface';
 import { ProjectSettings } from '@/components/ProjectSettings';
 import { DeveloperOnboarding } from '@/components/DeveloperOnboarding';
 import { PullRequestListPanel } from '@/components/PullRequestListPanel';
+import { McpAgentsDashboard } from '@/components/McpAgentsDashboard';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import {
@@ -98,6 +99,7 @@ export default function DashboardPage() {
       'impact',
       'pull-requests',
       'evidence',
+      'mcp',
       'settings',
     ];
     if (viewParam && validViews.includes(viewParam as DashboardView)) {
@@ -1071,6 +1073,16 @@ export default function DashboardPage() {
               </div>
             )}
 
+            {/* VIEW 7B: MCP / AI AGENTS */}
+            {activeView === 'mcp' && (
+              <div className="animate-in fade-in-50 duration-150">
+                <McpAgentsDashboard
+                  project={selectedProject}
+                  projects={projects}
+                />
+              </div>
+            )}
+
             {/* VIEW 8: SETTINGS */}
             {activeView === 'settings' && (
               <div className="animate-in fade-in-50 duration-150">
@@ -1078,6 +1090,7 @@ export default function DashboardPage() {
                   key={selectedProject?.id || 'no-proj-settings'}
                   project={selectedProject}
                   onProjectUpdated={() => fetchDashboardData(selectedProject?.id)}
+                  onNavigateToMcp={() => setActiveView('mcp')}
                 />
               </div>
             )}
