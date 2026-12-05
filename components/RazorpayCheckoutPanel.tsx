@@ -17,10 +17,16 @@ import {
   Receipt,
   Sparkles,
   Lock,
+  Unlock,
   Crown,
   RefreshCw,
   ChevronDown,
   ChevronUp,
+  ArrowRight,
+  Zap,
+  Infinity as InfinityIcon,
+  Server,
+  Layers,
 } from 'lucide-react';
 
 declare global {
@@ -390,7 +396,7 @@ export function RazorpayCheckoutPanel({
             setStatusMessage(null);
             setErrorMessage(
               opts.planId === 'premium'
-                ? 'Checkout closed before verification. If payment succeeded, click Verify Payment Status to unlock immediately.'
+                ? 'Checkout closed before verification. If payment succeeded, click Verify Payment Status below to unlock immediately.'
                 : 'Payment modal closed before completion. No charge was verified.'
             );
           },
@@ -475,7 +481,38 @@ export function RazorpayCheckoutPanel({
   };
 
   const isPremium = Boolean(entitlement?.isPremium);
+  const connectedCount = entitlement?.connectedCount ?? 0;
+  const repoLimit = entitlement?.repositoryLimit ?? (isPremium ? 5 : 1);
+  const unlockedCount = entitlement?.unlockedCount ?? Math.min(connectedCount, repoLimit);
   const parsedCustomPaise = Math.round((Number.parseFloat(customInrInput || '0') || 0) * 100);
+
+  const premiumBenefits = [
+    {
+      icon: Unlock,
+      title: 'Unlock up to 5 repositories',
+      detail: 'Expand from 1 free slot to 5 concurrent repositories immediately.',
+    },
+    {
+      icon: InfinityIcon,
+      title: 'One-time payment · Lifetime access',
+      detail: 'Pay ₹90 once — permanent entitlement with zero expiry dates.',
+    },
+    {
+      icon: CreditCard,
+      title: 'No recurring subscription',
+      detail: 'No monthly renewals, auto-debits, or hidden seat fees.',
+    },
+    {
+      icon: Zap,
+      title: 'Instant repository unlock',
+      detail: 'Slots 2–5 open right after server verification finishes.',
+    },
+    {
+      icon: Server,
+      title: 'Server + webhook verified reliability',
+      detail: 'Protected by HMAC-SHA256 verification and automatic recovery.',
+    },
+  ];
 
   return (
     <>
@@ -485,326 +522,503 @@ export function RazorpayCheckoutPanel({
         onLoad={() => setScriptReady(true)}
       />
 
-      <div className="space-y-4 font-sans">
-        {/* 1. Primary Plan Status / Upgrade Card */}
-        <Card className="overflow-hidden border-border dark:border-border-dark">
-          <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
-            <div className="flex items-center justify-between gap-2 flex-wrap w-full">
-              <div className="flex items-center gap-2">
-                {isPremium ? (
-                  <Crown className="w-4 h-4 text-forest dark:text-[#86EFAC]" />
-                ) : (
-                  <CreditCard className="w-4 h-4 text-forest dark:text-[#88B094]" />
-                )}
-                <CardTitle>
-                  {isPremium ? 'Premium Plan Active' : 'Upgrade to MarrowNode Premium'}
-                </CardTitle>
-              </div>
-              <Badge variant={isPremium ? 'success' : 'forest'} size="xs" className="gap-1">
-                {isPremium ? (
-                  <>
-                    <CheckCircle2 className="w-3 h-3" />
-                    5 / 5 Repositories Unlocked
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-3 h-3" />
-                    Free Plan · {entitlement?.connectedCount ?? 0}/1 Repo Access
-                  </>
-                )}
-              </Badge>
+      <div className="space-y-5 font-sans">
+        {/* Top Plan & Repository Access Indicator Bar */}
+        <div className="rounded-xl border border-border bg-surface px-4 py-3.5 shadow-xs dark:bg-[#131A15] dark:border-[#243028] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                isPremium
+                  ? 'bg-forest/15 border-forest/35 text-forest dark:bg-[#1B3325] dark:border-[#346146] dark:text-[#7CE0A3]'
+                  : 'bg-surface-subtle border-border text-text-secondary dark:bg-[#1A221D] dark:border-[#2E3C33] dark:text-[#C6CDC7]'
+              }`}
+            >
+              {isPremium ? <Crown className="w-4 h-4" /> : <Layers className="w-4 h-4" />}
             </div>
-          </CardHeader>
 
-          <CardContent className="p-4 sm:p-6 space-y-4">
-            {isPremium ? (
-              /* PREMIUM ACTIVE VIEW — clean confirmation, NO unnecessary upgrade prompts */
-              <div className="p-4 rounded-lg border border-forest/35 bg-forest/10 dark:bg-[#14291E] space-y-3">
-                <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-sm font-bold text-forest dark:text-[#86EFAC]">
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
-                      <span>Premium Active — Lifetime Access</span>
-                    </div>
-                    <p className="text-xs text-text-secondary dark:text-[#C6CDC7] leading-relaxed">
-                      All 5 repository slots are permanently unlocked for your account from a single one-time ₹90 purchase. No recurring charges or expiry.
-                    </p>
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs sm:text-sm font-semibold text-text-primary dark:text-white">
+                  {isPremium ? 'Premium Access Active' : 'Free Plan Active'}
+                </span>
+                <Badge variant={isPremium ? 'success' : 'neutral'} size="xs">
+                  {isPremium
+                    ? `${Math.min(connectedCount, 5)}/5 Repositories`
+                    : `${unlockedCount}/1 Repository Free`}
+                </Badge>
+              </div>
+              <p className="text-[11px] sm:text-xs text-text-muted truncate">
+                {isPremium
+                  ? 'All 5 repository slots unlocked permanently.'
+                  : connectedCount > 1
+                  ? `1 free repository active (${connectedCount} connected; slots 2–5 locked until upgrade).`
+                  : 'Repository 1 unlocked · Repositories 2–5 locked until upgrade.'}
+              </p>
+            </div>
+          </div>
+
+          {/* 5-Slot Micro-Visualizer */}
+          <div className="flex items-center gap-1.5 self-start sm:self-center shrink-0">
+            {[1, 2, 3, 4, 5].map((slotNum) => {
+              const unlocked = slotNum <= repoLimit;
+              return (
+                <span
+                  key={slotNum}
+                  title={
+                    unlocked
+                      ? `Repository ${slotNum}: Unlocked`
+                      : `Repository ${slotNum}: Locked (Premium)`
+                  }
+                  className={`inline-flex items-center justify-center w-6 h-6 rounded-md text-[10px] font-mono font-medium border transition-colors ${
+                    unlocked
+                      ? 'bg-forest/12 border-forest/35 text-forest dark:bg-[#1B3325] dark:border-[#346146] dark:text-[#86EFAC]'
+                      : 'bg-surface-subtle border-border text-text-muted dark:bg-[#171E19] dark:border-[#26322A] dark:text-[#7E8C82]'
+                  }`}
+                >
+                  {unlocked ? slotNum : <Lock className="w-2.5 h-2.5" />}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Main Plan Section */}
+        {isPremium ? (
+          /* PREMIUM ACTIVE CARD — calm, verified SaaS license presentation, NO redundant upgrade prompts */
+          <div className="rounded-xl border border-forest/40 bg-surface p-5 sm:p-6 shadow-[0_12px_32px_-16px_rgba(32,74,49,0.28)] dark:border-[#335C42] dark:bg-gradient-to-b dark:from-[#17241C] dark:to-[#121914] space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border/70 dark:border-[#26382D]">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-forest/15 border border-forest/30 flex items-center justify-center text-forest dark:bg-[#1E3A29] dark:border-[#3A6A4C] dark:text-[#86EFAC] shrink-0">
+                  <Crown className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-base sm:text-lg font-bold text-text-primary dark:text-white">
+                      MarrowNode Premium
+                    </h2>
+                    <Badge variant="success" size="xs">
+                      Premium Active
+                    </Badge>
                   </div>
-                  <Badge variant="success" size="sm" className="font-mono shrink-0">
-                    5 / 5 Repos Unlocked
+                  <p className="text-xs text-text-secondary dark:text-[#A9B8AE] mt-0.5">
+                    Lifetime one-time license verified on your account.
+                  </p>
+                </div>
+              </div>
+
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-forest/10 border border-forest/25 text-xs font-mono font-semibold text-forest dark:bg-[#1A3123] dark:border-[#335C42] dark:text-[#86EFAC] self-start sm:self-center">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>5 / 5 Unlocked</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-lg bg-surface-subtle border border-border dark:bg-[#141D17] dark:border-[#243229]">
+                <span className="text-[11px] text-text-muted block">Plan Type</span>
+                <span className="font-semibold text-text-primary dark:text-white mt-0.5 block">
+                  One-Time Premium
+                </span>
+              </div>
+              <div className="p-3 rounded-lg bg-surface-subtle border border-border dark:bg-[#141D17] dark:border-[#243229]">
+                <span className="text-[11px] text-text-muted block">Repository Limit</span>
+                <span className="font-semibold text-text-primary dark:text-white mt-0.5 block font-mono">
+                  5 Repositories
+                </span>
+              </div>
+              <div className="p-3 rounded-lg bg-surface-subtle border border-border dark:bg-[#141D17] dark:border-[#243229]">
+                <span className="text-[11px] text-text-muted block">Billing Cycle</span>
+                <span className="font-semibold text-text-primary dark:text-white mt-0.5 block">
+                  Lifetime · No expiry
+                </span>
+              </div>
+              <div className="p-3 rounded-lg bg-surface-subtle border border-border dark:bg-[#141D17] dark:border-[#243229]">
+                <span className="text-[11px] text-text-muted block">Activated</span>
+                <span className="font-semibold text-text-primary dark:text-white mt-0.5 block">
+                  {entitlement?.premiumPurchasedAt
+                    ? new Date(entitlement.premiumPurchasedAt).toLocaleDateString()
+                    : 'Verified'}
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* FREE USER PRICING & CHECKOUT GRID */
+          <div className={compact ? 'space-y-4' : 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch'}>
+            {/* Left Comparison Card — Free Tier Reference (only in full mode) */}
+            {!compact && (
+              <div className="lg:col-span-5 rounded-xl border border-border bg-surface p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors hover:border-border-strong dark:bg-[#121814] dark:border-[#232F27] dark:hover:border-[#334439]">
+                <div className="space-y-5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
+                        Starter Tier
+                      </span>
+                      <h2 className="text-lg font-bold text-text-primary dark:text-white mt-0.5">
+                        Free Plan
+                      </h2>
+                    </div>
+                    <Badge variant="neutral" size="xs">
+                      Current Plan
+                    </Badge>
+                  </div>
+
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-3xl font-bold tracking-tight text-text-primary dark:text-white tabular-nums">
+                      ₹0
+                    </span>
+                    <span className="text-xs text-text-muted">/ forever</span>
+                  </div>
+
+                  <p className="text-xs text-text-secondary dark:text-[#A4AEA6] leading-relaxed">
+                    Designed for exploring one codebase. Additional repository slots stay locked until you upgrade.
+                  </p>
+
+                  <div className="border-t border-border/80 dark:border-[#222D26] pt-4 space-y-2.5 text-xs">
+                    <div className="flex items-start gap-2.5 text-text-primary dark:text-[#E4E9E5]">
+                      <CheckCircle2 className="w-4 h-4 text-forest dark:text-[#7CE0A3] shrink-0 mt-0.5" />
+                      <span>Repository 1 unlocked permanently</span>
+                    </div>
+                    <div className="flex items-start gap-2.5 text-text-primary dark:text-[#E4E9E5]">
+                      <CheckCircle2 className="w-4 h-4 text-forest dark:text-[#7CE0A3] shrink-0 mt-0.5" />
+                      <span>Full AST architecture graph, Ask AI &amp; Onboarding</span>
+                    </div>
+                    <div className="flex items-start gap-2.5 text-text-muted dark:text-[#7F8B82]">
+                      <Lock className="w-4 h-4 text-copper/80 shrink-0 mt-0.5" />
+                      <span>Repositories 2, 3, 4 &amp; 5 locked</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-border/70 dark:border-[#222D26] text-[11px] text-text-muted">
+                  Upgrade anytime with a single ₹90 payment — your analyzed Repository 1 stays untouched.
+                </div>
+              </div>
+            )}
+
+            {/* Right Featured Card — MarrowNode Premium (₹90 One-Time) */}
+            <div
+              className={`${
+                compact ? 'w-full' : 'lg:col-span-7'
+              } relative rounded-xl border border-forest/45 bg-surface p-5 sm:p-7 shadow-[0_14px_38px_-14px_rgba(32,74,49,0.28)] transition-all duration-200 hover:border-forest dark:border-[#3A654A] dark:bg-gradient-to-b dark:from-[#17231C] dark:to-[#121914] dark:hover:border-[#538B67] flex flex-col justify-between gap-5`}
+            >
+              <div className="space-y-5">
+                {/* Plan Title & Badges */}
+                <div className="flex flex-wrap items-start justify-between gap-2.5">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono uppercase tracking-wider text-forest dark:text-[#86EFAC] font-semibold">
+                        <Crown className="w-3.5 h-3.5" />
+                        Recommended
+                      </span>
+                      <span className="text-border-strong dark:text-[#37483D]">·</span>
+                      <span className="text-[11px] font-medium text-text-muted">
+                        Lifetime License
+                      </span>
+                    </div>
+                    <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-text-primary dark:text-white">
+                      MarrowNode Premium
+                    </h2>
+                  </div>
+
+                  <Badge variant="forest" size="sm" className="font-medium shrink-0">
+                    One-Time · Lifetime
                   </Badge>
                 </div>
 
-                {entitlement?.premiumPurchasedAt && (
-                  <div className="pt-2 border-t border-forest/20 text-[11px] text-text-muted flex flex-wrap items-center gap-4">
-                    <span>
-                      Activated on{' '}
-                      <strong className="text-text-primary dark:text-white">
-                        {new Date(entitlement.premiumPurchasedAt).toLocaleDateString()}
-                      </strong>
-                    </span>
-                    <span>One-time payment · Lifetime validity</span>
-                  </div>
-                )}
-              </div>
-            ) : (
-              /* FREE PLAN UPGRADE CARD — ₹90 One-Time Payment */
-              <div className="p-4 sm:p-5 rounded-lg border border-forest/35 bg-forest/[0.04] dark:bg-[#17231C] space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-base font-bold text-text-primary dark:text-white">
-                        MarrowNode Premium
+                {/* Pricing Hero */}
+                <div className="p-4 rounded-lg bg-surface-subtle/90 border border-border/80 dark:bg-[#111813]/90 dark:border-[#26362C] flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-4xl sm:text-[42px] font-extrabold tracking-tight text-text-primary dark:text-white leading-none tabular-nums">
+                        ₹90
                       </span>
-                      <Badge variant="forest" size="xs">
-                        One-Time Payment · Lifetime Access
-                      </Badge>
+                      <span className="text-xs font-medium text-text-secondary dark:text-[#B4BEB7]">
+                        INR · One-time payment
+                      </span>
                     </div>
-                    <p className="text-xs text-text-secondary dark:text-[#B4BEB7] leading-relaxed max-w-xl">
-                      Free accounts include 1 unlocked repository slot (Repositories 2–5 remain locked). Pay ₹90 once to permanently unlock all 5 repository slots with zero recurring fees.
+                    <p className="text-[11px] text-text-muted mt-1.5">
+                      No monthly subscription · No recurring billing · Pay once, keep forever
                     </p>
                   </div>
 
-                  <div className="shrink-0 sm:text-right">
-                    <div className="text-2xl font-bold text-text-primary dark:text-white font-mono">
-                      ₹90
-                    </div>
-                    <div className="text-[11px] text-text-muted">
-                      One-time · No subscription
-                    </div>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-forest/10 border border-forest/25 text-[11px] font-semibold text-forest dark:bg-[#1B3325] dark:border-[#346146] dark:text-[#86EFAC]">
+                    <Unlock className="w-3 h-3" />
+                    <span>5 Repositories</span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-text-secondary dark:text-[#C6CDC7]">
-                  <div className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
-                    <span>Unlock 5 repositories (vs 1 free)</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
-                    <span>Lifetime one-time access — no expiry</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
-                    <span>Instant repository unlock after verification</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
-                    <span>Server + webhook verified reliability</span>
-                  </div>
+                {/* Structured Benefits List */}
+                <div className="space-y-2.5">
+                  {premiumBenefits.map((benefit) => {
+                    const Icon = benefit.icon;
+                    return (
+                      <div key={benefit.title} className="flex items-start gap-3">
+                        <div className="w-6 h-6 rounded-md bg-forest/10 border border-forest/20 flex items-center justify-center text-forest dark:bg-[#1C3224] dark:border-[#2F553D] dark:text-[#86EFAC] shrink-0 mt-0.5">
+                          <Icon className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-[13px] font-medium text-text-primary dark:text-white">
+                            {benefit.title}
+                          </div>
+                          {!compact && (
+                            <div className="text-[11px] text-text-muted leading-snug">
+                              {benefit.detail}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
+              </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border/70 dark:border-[#2C3930]">
-                  <div className="flex flex-wrap items-center gap-2">
+              {/* CTA & Trust Footer */}
+              <div className="space-y-3 pt-2 border-t border-border/70 dark:border-[#24342A]">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="lg"
+                    disabled={isProcessing || isReconciling}
+                    onClick={() =>
+                      launchCheckout({
+                        planId: 'premium',
+                        planName: 'Premium',
+                        amountPaise: PREMIUM_PRICE_PAISE,
+                        description:
+                          'MarrowNode Premium — Lifetime 5 Repository Access (One-Time)',
+                      })
+                    }
+                    className="w-full sm:flex-1 h-11 px-5 text-sm font-semibold rounded-lg bg-charcoal hover:bg-charcoal/90 text-white dark:bg-[#2E6F4E] dark:hover:bg-[#37825C] dark:border-[#4B9B72] shadow-sm hover:-translate-y-[1px] active:translate-y-0 transition-all duration-150 gap-2"
+                  >
+                    {isProcessing ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Preparing Checkout...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4 shrink-0" />
+                        <span>Upgrade to Premium — ₹90</span>
+                        <ArrowRight className="w-4 h-4 shrink-0" />
+                      </>
+                    )}
+                  </Button>
+
+                  {(pendingOrderId || entitlement?.hasPendingPremiumOrder || errorMessage) && (
                     <Button
                       type="button"
-                      variant="primary"
-                      size="md"
+                      variant="outline"
+                      size="lg"
                       disabled={isProcessing || isReconciling}
-                      onClick={() =>
-                        launchCheckout({
-                          planId: 'premium',
-                          planName: 'Premium',
-                          amountPaise: PREMIUM_PRICE_PAISE,
-                          description: 'MarrowNode Premium — Lifetime 5 Repository Access (One-Time)',
-                        })
-                      }
-                      className="gap-2"
+                      onClick={() => handleVerifyPendingStatus(pendingOrderId)}
+                      className="w-full sm:w-auto h-11 px-4 text-xs font-medium rounded-lg gap-1.5 transition-all active:scale-[0.99]"
                     >
-                      {isProcessing ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Processing...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          <span>Upgrade to Premium — ₹90</span>
-                        </>
-                      )}
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${isReconciling ? 'animate-spin' : ''}`}
+                      />
+                      <span>Verify Payment Status</span>
                     </Button>
+                  )}
+                </div>
 
-                    {(pendingOrderId || entitlement?.hasPendingPremiumOrder || errorMessage) && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="md"
-                        disabled={isProcessing || isReconciling}
-                        onClick={() => handleVerifyPendingStatus(pendingOrderId)}
-                        className="gap-1.5 text-xs"
-                      >
-                        <RefreshCw
-                          className={`w-3.5 h-3.5 ${isReconciling ? 'animate-spin' : ''}`}
-                        />
-                        <span>Verify Payment Status</span>
-                      </Button>
-                    )}
-                  </div>
-
-                  {isAuthenticated === false && (
+                {isAuthenticated === false && (
+                  <div className="p-2.5 rounded-lg bg-surface-subtle border border-border dark:bg-[#151D18] dark:border-[#27362C] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-text-secondary dark:text-[#A9B5AD]">
+                      Sign in first so your ₹90 license binds to your GitHub account.
+                    </span>
                     <Link
                       href="/auth"
-                      className="text-xs font-medium text-forest hover:underline dark:text-[#86EFAC]"
+                      className="font-semibold text-forest hover:underline dark:text-[#86EFAC] shrink-0"
                     >
-                      Sign in with GitHub first to link Premium to your account →
-                    </Link>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Status / Error / Verified Banners */}
-            {statusMessage && (
-              <div className="p-3 rounded border border-forest/30 bg-forest/5 text-xs text-forest dark:text-[#86EFAC] flex items-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                <span>{statusMessage}</span>
-              </div>
-            )}
-
-            {errorMessage && (
-              <div
-                role="alert"
-                className="p-3 rounded border border-copper/40 bg-copper/10 text-xs text-copper dark:text-[#FDBA74] space-y-2"
-              >
-                <div className="flex items-start gap-2">
-                  <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="break-words">{errorMessage}</span>
-                </div>
-                {authRequiredError && (
-                  <div>
-                    <Link href="/auth">
-                      <Button variant="primary" size="sm" className="text-xs">
-                        Sign in to Upgrade
-                      </Button>
+                      Sign in →
                     </Link>
                   </div>
                 )}
-              </div>
-            )}
 
-            {verifiedPayment && (
-              <div
-                role="status"
-                className="p-4 rounded-lg border border-forest/40 bg-forest/10 dark:bg-[#14291E] space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-forest dark:text-[#86EFAC]">
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>
-                      {verifiedPayment.premiumUnlocked
-                        ? 'Payment Verified — All 5 Repositories Unlocked!'
-                        : 'Test Payment Verified & Confirmed'}
-                    </span>
-                  </div>
-                  <Badge variant="success" size="xs">
-                    Server Verified
-                  </Badge>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
-                  <div>
-                    <span className="text-text-muted block">Order ID</span>
-                    <code className="font-mono text-text-primary dark:text-white break-all">
-                      {verifiedPayment.orderId}
-                    </code>
-                  </div>
-                  <div>
-                    <span className="text-text-muted block">Payment ID</span>
-                    <code className="font-mono text-text-primary dark:text-white break-all">
-                      {verifiedPayment.paymentId}
-                    </code>
-                  </div>
-                  <div>
-                    <span className="text-text-muted block">Amount</span>
-                    <span className="font-mono font-medium text-text-primary dark:text-white">
-                      {formatInr(verifiedPayment.amountPaise)} ({verifiedPayment.currency})
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-text-muted block">Plan</span>
-                    <span className="font-medium text-text-primary dark:text-white">
-                      {verifiedPayment.planLabel}
-                    </span>
-                  </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] text-text-muted pt-1">
+                  <span className="inline-flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-forest dark:text-[#7CE0A3]" />
+                    Secured by Razorpay
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3 h-3 text-forest dark:text-[#7CE0A3]" />
+                    HMAC-SHA256 Verified
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Zap className="w-3 h-3 text-forest dark:text-[#7CE0A3]" />
+                    Instant 5-Repo Unlock
+                  </span>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Live Status / Error / Verified Banners */}
+        {statusMessage && (
+          <div className="p-3.5 rounded-xl border border-forest/35 bg-forest/8 text-xs text-forest dark:bg-[#14251B] dark:border-[#2E4E39] dark:text-[#86EFAC] flex items-center gap-2.5">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <span className="font-medium">{statusMessage}</span>
+          </div>
+        )}
+
+        {errorMessage && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl border border-copper/40 bg-copper/10 text-xs text-copper dark:bg-[#271812] dark:border-[#5D3F30] dark:text-[#FDBA74] space-y-2.5"
+          >
+            <div className="flex items-start gap-2.5">
+              <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="break-words leading-relaxed">{errorMessage}</span>
+            </div>
+            {authRequiredError && (
+              <div>
+                <Link href="/auth">
+                  <Button variant="primary" size="sm" className="text-xs">
+                    Sign in to Upgrade
+                  </Button>
+                </Link>
+              </div>
             )}
+          </div>
+        )}
 
-            {/* Preserved Existing ₹10 / Custom Test Checkout Flow (non-intrusive toggle) */}
-            {!compact && (
-              <div className="pt-2 border-t border-border/70 dark:border-[#2C3930]">
-                <button
-                  type="button"
-                  onClick={() => setShowTestPayment((prev) => !prev)}
-                  className="flex items-center justify-between w-full text-left text-xs text-text-muted hover:text-text-primary dark:hover:text-white py-1"
-                >
-                  <span>Gateway / Custom Test Checkout (₹10 default)</span>
-                  {showTestPayment ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
+        {verifiedPayment && (
+          <div
+            role="status"
+            className="p-4 sm:p-5 rounded-xl border border-forest/40 bg-forest/10 dark:bg-[#14291E] dark:border-[#346146] space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 text-sm font-semibold text-forest dark:text-[#86EFAC]">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  {verifiedPayment.premiumUnlocked
+                    ? 'Payment Verified — All 5 Repositories Unlocked!'
+                    : 'Test Payment Verified & Confirmed'}
+                </span>
+              </div>
+              <Badge variant="success" size="xs">
+                Server Verified
+              </Badge>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
+              <div className="p-2.5 rounded-lg bg-surface/70 dark:bg-[#101A14] border border-forest/20">
+                <span className="text-[11px] text-text-muted block">Order ID</span>
+                <code className="font-mono text-text-primary dark:text-white break-all">
+                  {verifiedPayment.orderId}
+                </code>
+              </div>
+              <div className="p-2.5 rounded-lg bg-surface/70 dark:bg-[#101A14] border border-forest/20">
+                <span className="text-[11px] text-text-muted block">Payment ID</span>
+                <code className="font-mono text-text-primary dark:text-white break-all">
+                  {verifiedPayment.paymentId}
+                </code>
+              </div>
+              <div className="p-2.5 rounded-lg bg-surface/70 dark:bg-[#101A14] border border-forest/20">
+                <span className="text-[11px] text-text-muted block">Amount</span>
+                <span className="font-mono font-semibold text-text-primary dark:text-white">
+                  {formatInr(verifiedPayment.amountPaise)} ({verifiedPayment.currency})
+                </span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-surface/70 dark:bg-[#101A14] border border-forest/20">
+                <span className="text-[11px] text-text-muted block">Plan</span>
+                <span className="font-medium text-text-primary dark:text-white">
+                  {verifiedPayment.planLabel}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
 
-                {showTestPayment && (
-                  <div className="mt-2 p-3.5 rounded-lg border border-border bg-surface-subtle/60 dark:bg-[#151C17] dark:border-[#2C3930] space-y-3">
-                    <p className="text-[11px] text-text-muted leading-relaxed">
-                      Verify Razorpay checkout connectivity with a standalone custom/test amount (default ₹10 = 1000 paise, minimum ₹1 = 100 paise). Custom test charges do not modify repository plan limits.
-                    </p>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <div className="relative w-32">
-                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono text-text-muted">
-                            INR
-                          </span>
-                          <input
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={customInrInput}
-                            onChange={(e) => setCustomInrInput(e.target.value)}
-                            aria-label="Test payment amount in INR"
-                            className="w-full h-9 pl-10 pr-2.5 bg-surface border border-border rounded text-xs font-mono text-text-primary focus:outline-none focus:ring-1 focus:ring-forest dark:bg-[#1A221D] dark:border-[#324237] dark:text-white"
-                          />
-                        </div>
-                        <span className="text-[11px] font-mono text-text-muted">
-                          ({Number.isFinite(parsedCustomPaise) ? parsedCustomPaise : 0} paise)
-                        </span>
-                      </div>
+        {/* Developer Gateway / Custom Test Checkout (₹10 default preserved cleanly) */}
+        {!compact && (
+          <div className="rounded-xl border border-border bg-surface overflow-hidden dark:bg-[#121814] dark:border-[#232F27]">
+            <button
+              type="button"
+              onClick={() => setShowTestPayment((prev) => !prev)}
+              aria-expanded={showTestPayment}
+              className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-surface-subtle/60 dark:hover:bg-[#171F1A] transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-md bg-surface-subtle border border-border flex items-center justify-center text-text-muted dark:bg-[#1A221D] dark:border-[#2D3B32] shrink-0">
+                  <CreditCard className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-text-primary dark:text-white flex items-center gap-2 flex-wrap">
+                    <span>Gateway / Custom Test Checkout</span>
+                    <Badge variant="outline" size="xs" className="font-mono">
+                      ₹10 default
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-text-muted truncate">
+                    Verify live Razorpay modal &amp; signature verification with a custom INR amount.
+                  </p>
+                </div>
+              </div>
+              {showTestPayment ? (
+                <ChevronUp className="w-4 h-4 text-text-muted shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-text-muted shrink-0" />
+              )}
+            </button>
 
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={isProcessing || isReconciling}
-                        onClick={() =>
-                          launchCheckout({
-                            planId: 'custom',
-                            planName: 'MarrowNode Test Payment',
-                            amountPaise: parsedCustomPaise,
-                            description: `MarrowNode Test Checkout (${formatInr(
-                              Math.max(0, parsedCustomPaise)
-                            )})`,
-                          })
-                        }
-                        className="gap-1.5 text-xs"
-                      >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        <span>
-                          Pay {formatInr(Math.max(0, parsedCustomPaise))} (Test)
-                        </span>
-                      </Button>
+            {showTestPayment && (
+              <div className="px-4 sm:px-5 pb-4 sm:pb-5 pt-3 border-t border-border/70 dark:border-[#222D26] bg-surface-subtle/40 dark:bg-[#101512] space-y-3">
+                <p className="text-[11px] text-text-muted leading-relaxed">
+                  Runs a standalone one-time checkout test (minimum ₹1 / 100 paise) through Razorpay Orders &amp; HMAC verification without altering your repository plan limit.
+                </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="relative w-32">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-text-muted">
+                        INR
+                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={customInrInput}
+                        onChange={(e) => setCustomInrInput(e.target.value)}
+                        aria-label="Test payment amount in INR"
+                        className="w-full h-9 pl-10 pr-2.5 bg-surface border border-border rounded-md text-xs font-mono text-text-primary focus:outline-none focus:ring-2 focus:ring-forest dark:bg-[#17201A] dark:border-[#324237] dark:text-white"
+                      />
                     </div>
+                    <span className="text-[11px] font-mono text-text-muted">
+                      ({Number.isFinite(parsedCustomPaise) ? parsedCustomPaise : 0} paise)
+                    </span>
                   </div>
-                )}
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    disabled={isProcessing || isReconciling}
+                    onClick={() =>
+                      launchCheckout({
+                        planId: 'custom',
+                        planName: 'MarrowNode Test Payment',
+                        amountPaise: parsedCustomPaise,
+                        description: `MarrowNode Test Checkout (${formatInr(
+                          Math.max(0, parsedCustomPaise)
+                        )})`,
+                      })
+                    }
+                    className="w-full sm:w-auto h-9 gap-1.5 text-xs font-medium rounded-md transition-transform active:scale-[0.98]"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>Pay {formatInr(Math.max(0, parsedCustomPaise))} (Test)</span>
+                  </Button>
+                </div>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        )}
 
-        {/* 2. Authenticated Payment History & Recovery */}
+        {/* Authenticated Payment History & Recovery */}
         {showHistory && (
-          <Card>
-            <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
+          <Card className="rounded-xl overflow-hidden">
+            <CardHeader className="bg-surface-subtle dark:bg-[#17201B] py-3 px-4">
               <div className="flex items-center justify-between w-full gap-2">
                 <div className="flex items-center gap-2">
                   <Receipt className="w-4 h-4 text-forest dark:text-[#88B094]" />
@@ -838,7 +1052,7 @@ export function RazorpayCheckoutPanel({
                   {history.map((item) => (
                     <div
                       key={item.id}
-                      className="p-2.5 rounded border border-border dark:border-[#2C3930] bg-surface-subtle/40 dark:bg-[#151C17] flex items-center justify-between gap-3 text-xs flex-wrap"
+                      className="p-3 rounded-lg border border-border dark:border-[#26322A] bg-surface-subtle/40 dark:bg-[#131915] flex items-center justify-between gap-3 text-xs flex-wrap"
                     >
                       <div className="space-y-0.5 min-w-0">
                         <div className="font-medium text-text-primary dark:text-white">
@@ -862,7 +1076,7 @@ export function RazorpayCheckoutPanel({
                               size="sm"
                               disabled={isReconciling}
                               onClick={() => handleVerifyPendingStatus(item.orderId)}
-                              className="text-[11px] h-7 px-2"
+                              className="text-[11px] h-7 px-2.5"
                             >
                               Verify
                             </Button>

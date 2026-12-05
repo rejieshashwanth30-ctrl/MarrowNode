@@ -1180,10 +1180,15 @@ export default function DashboardPage() {
         </main>
       </div>
 
-      {/* Connect Repository Modal */}
+      {/* Connect Repository Modal — Bottom sheet on mobile, centered modal on desktop */}
       {showRepoModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal/60 backdrop-blur-sm animate-in fade-in-50">
-          <div className="max-w-2xl w-full max-h-[90vh] overflow-y-auto rounded-lg shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-charcoal/65 backdrop-blur-xs animate-in fade-in-0 duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowRepoModal(false);
+          }}
+        >
+          <div className="w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-xl shadow-2xl animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
             <RepositorySelector
               onRepositoryConnected={handleRepoConnected}
               onUpgradeClick={() => {
@@ -1196,19 +1201,24 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Upgrade to Premium (₹90 One-Time) Modal */}
+      {/* Upgrade to Premium (₹90 One-Time) Modal — Bottom sheet on mobile, centered modal on desktop */}
       {showUpgradeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal/65 backdrop-blur-sm animate-in fade-in-50">
-          <div className="max-w-2xl w-full max-h-[90vh] overflow-y-auto rounded-lg shadow-2xl relative bg-surface dark:bg-[#131915] border border-border dark:border-border-dark p-3 sm:p-4 space-y-3">
-            <div className="flex items-center justify-between px-1">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-charcoal/70 backdrop-blur-xs animate-in fade-in-0 duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowUpgradeModal(false);
+          }}
+        >
+          <div className="w-full sm:max-w-xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-xl shadow-2xl relative bg-surface dark:bg-[#121814] border border-border dark:border-[#28352C] p-4 sm:p-5 space-y-3.5 animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
+            <div className="flex items-center justify-between px-0.5 pb-1 border-b border-border/70 dark:border-[#243028]">
               <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                MarrowNode Repository Access Upgrade
+                Upgrade Repository Access
               </span>
               <button
                 type="button"
                 onClick={() => setShowUpgradeModal(false)}
                 aria-label="Close upgrade modal"
-                className="p-1.5 rounded text-text-muted hover:text-text-primary dark:hover:text-white"
+                className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-surface-muted dark:hover:text-white dark:hover:bg-[#1D2721] transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
