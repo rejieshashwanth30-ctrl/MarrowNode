@@ -7,10 +7,13 @@
     "build": "prisma generate && next build",
     "postinstall": "prisma generate",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "mcp:build": "tsc --project mcp/tsconfig.json",
+    "mcp:stdio": "node mcp/bin.cjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.3",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/client": "^5.22.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.0",
@@ -22,7 +25,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "tailwind-merge": "^2.5.4",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "^20.16.11",

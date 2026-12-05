@@ -33,6 +33,8 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
           ON t2.table_schema = c.table_schema AND t2.table_name = 'analysis_batches'
         INNER JOIN information_schema.tables t3
           ON t3.table_schema = c.table_schema AND t3.table_name = 'project_commits'
+        INNER JOIN information_schema.tables t4
+          ON t4.table_schema = c.table_schema AND t4.table_name = 'mcp_tokens'
         WHERE c.table_schema = 'marrownode' 
           AND c.table_name = 'analyses' 
           AND c.column_name = 'totalBatches'
@@ -359,6 +361,28 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
           ON "marrownode"."repositories"("githubRepoId");
         CREATE INDEX IF NOT EXISTS "github_connections_githubUsername_idx"
           ON "marrownode"."github_connections"("githubUsername");
+
+        CREATE TABLE IF NOT EXISTS "marrownode"."mcp_tokens" (
+          "id" TEXT NOT NULL,
+          "userId" TEXT NOT NULL,
+          "name" TEXT NOT NULL,
+          "tokenHash" TEXT NOT NULL,
+          "tokenPrefix" TEXT NOT NULL,
+          "projectId" TEXT,
+          "expiresAt" TIMESTAMP(3) NOT NULL,
+          "lastUsedAt" TIMESTAMP(3),
+          "revokedAt" TIMESTAMP(3),
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "mcp_tokens_pkey" PRIMARY KEY ("id"),
+          CONSTRAINT "mcp_tokens_userId_fkey" FOREIGN KEY ("userId") REFERENCES "marrownode"."users"("id") ON DELETE CASCADE ON UPDATE CASCADE
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS "mcp_tokens_tokenHash_key"
+          ON "marrownode"."mcp_tokens"("tokenHash");
+        CREATE INDEX IF NOT EXISTS "mcp_tokens_userId_idx"
+          ON "marrownode"."mcp_tokens"("userId");
+        CREATE INDEX IF NOT EXISTS "mcp_tokens_userId_revokedAt_idx"
+          ON "marrownode"."mcp_tokens"("userId", "revokedAt");
       `);
 
       console.log('[MarrowNode DB Init] marrownode schema and tables successfully provisioned.');

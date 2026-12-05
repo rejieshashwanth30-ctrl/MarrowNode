@@ -856,10 +856,16 @@ export function synthesizeAskAnswerPure(params: {
 export async function askProjectQuestion(params: {
   projectId: string;
   query: string;
+  profile?: any;
+  checkFreshnessLive?: boolean;
 }): Promise<AskProjectResult> {
   const { projectId, query } = params;
-  await requireAuth();
-  const profile = await getOrCreateCurrentProfile();
+  const profile =
+    params.profile ||
+    (await (async () => {
+      await requireAuth();
+      return getOrCreateCurrentProfile();
+    })());
 
   const trimmedQuery = query.trim();
   if (!trimmedQuery) {
@@ -867,7 +873,10 @@ export async function askProjectQuestion(params: {
   }
 
   const intent = classifyQueryIntent(trimmedQuery);
-  const context = await getProjectWorkstationContext(projectId, { checkFreshnessLive: false, profile });
+  const context = await getProjectWorkstationContext(projectId, {
+    checkFreshnessLive: params.checkFreshnessLive ?? false,
+    profile,
+  });
 
   const analysisId = context.latestAnalysis?.id || 'initial';
   const commitSha = context.latestAnalysis?.commitSha || 'none';

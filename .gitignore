@@ -44,4 +44,5 @@ tsconfig.tsbuildinfo
 
 # test builds and scratch
 dist-test/
+dist-mcp/
 scratch/

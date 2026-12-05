@@ -41,6 +41,7 @@ model User {
 
   githubConnection GitHubConnection?
   projects         Project[]
+  mcpTokens        McpToken[]
 
   @@map("users")
   @@schema("marrownode")
@@ -338,5 +339,28 @@ model ProjectCommit {
   @@index([projectId, committedAt])
   @@index([projectId, branch, committedAt])
   @@map("project_commits")
+  @@schema("marrownode")
+}
+
+// -------------------------------------------------------------
+// USER-SCOPED REVOCABLE MCP ACCESS TOKENS
+// Stores SHA-256 hash only; raw secret is never persisted
+// -------------------------------------------------------------
+model McpToken {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  tokenHash   String    @unique
+  tokenPrefix String
+  projectId   String?
+  expiresAt   DateTime
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+  @@index([userId, revokedAt])
+  @@map("mcp_tokens")
   @@schema("marrownode")
 }

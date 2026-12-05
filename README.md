@@ -92,3 +92,77 @@ npm run start
 ## Backend Integration Readiness
 All data fetching routes through `lib/mockService.ts` utilizing contracts defined in `types/index.ts`. When the MarrowNode backend engine (GitHub OAuth, PostgreSQL, indexing worker, and AI context provider) is deployed, swap the static resolver methods in `MarrowNodeMockService` with `fetch()` calls to the API gateway.
 
+---
+
+## MCP / AI Agent Integration
+
+MarrowNode includes a read-only **Model Context Protocol (MCP)** layer so compatible AI coding agents can query verified project intelligence before making code changes instead of guessing from partial files.
+
+### Product Positioning
+MarrowNode gives AI coding agents deterministic codebase intelligence, architectural relationships, change blast-radius analysis, Git evolution history, and evidence-backed Q&A directly from MarrowNode's analyzed repository snapshots.
+
+### Exposed Read-Only Tools (V1)
+1. `get_project_context` — Project identity, branch, analyzed commit SHA, stack, database/auth detection, file counts, dependencies, module summary, and snapshot freshness.
+2. `search_project` — Search verified files, modules, AST symbols, routes, dependencies, and evidence records with pagination.
+3. `get_file_context` — Project-scoped file existence, classification, module area, AST imports/re-exports, direct consumers, internal dependencies, and external packages.
+4. `get_file_dependencies` — Deterministic dependency graph lookup (`DependencyGraphEngine`) returning direct dependencies, direct/transitive consumers, dependency paths, and circular dependencies.
+5. `get_architecture` — Machine-readable Architecture / Modules / Files topology matching Project Structure.
+6. `get_change_impact` — Blast-radius prediction (`CRITICAL`, `HIGH`, `MODERATE`, `LOW`, `ISOLATED`) for `modify`, `remove`, or `rename` operations with coverage uncertainty notes.
+7. `get_project_history` — Paginated Git commits distinguishing observed repository changes from undocumented architectural rationale.
+8. `get_evidence` — Sanitized provenance records linking claims to commits, files, dependencies, and analysis snapshots.
+9. `ask_project` — Evidence-grounded natural-language answers preserving explicit `FACT`, `INFERENCE`, and `UNKNOWN` separation.
+
+> **Read-Only Scope (V1):** MCP integration is intentionally **read-only**. File edits, commits, branch creation, and PR mutations through MCP are disabled.
+
+### Security, Isolation & Trust Model
+- **Strict Multi-User & Project Isolation:** Every MCP call authenticates a MarrowNode user (via user-scoped, SHA-256 hashed, revocable MCP token `Authorization: Bearer mn_mcp_...` or authenticated Supabase session) and verifies PostgreSQL project ownership (`ownerId`) before returning data.
+- **Secret Hygiene:** OAuth `accessToken` values, webhook secrets, database URLs, and server environment credentials are stripped/redacted from all MCP outputs and never logged.
+- **Prompt-Injection Defense:** Repository content (README excerpts, commit messages, source paths, snippets) is separated from trusted MarrowNode engine metadata via `trustBoundary` and marked `untrustedContent: true`.
+- **Freshness & Epistemic Transparency:** Each tool response reports snapshot freshness (`CURRENT`, `STALE`, `INCOMPLETE`, `ANALYZING`, `SYNC_FAILED`, `UNVERIFIED`, or `NO_COMPLETED_ANALYSIS`) with explicit re-sync guidance when not current. Undocumented architectural reasons preserve `UNKNOWN`.
+
+### Connection Options
+
+#### 1. Remote Streamable HTTP (Production)
+Generate a user-scoped MCP token in **Dashboard → Settings → MCP / AI Agents** and point a generic MCP-compatible HTTP client at `/api/mcp`:
+
+```json
+{
+  "mcpServers": {
+    "marrownode": {
+      "type": "http",
+      "url": "https://www.marrownode.online/api/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_MARROWNODE_MCP_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+#### 2. Local Development (`stdio` Transport)
+Build the compiled local MCP binary and run over standard I/O using a token issued from your MarrowNode account:
+
+```bash
+npm run mcp:build
+```
+
+Generic `stdio` client configuration example:
+
+```json
+{
+  "mcpServers": {
+    "marrownode-local": {
+      "command": "node",
+      "args": ["<ABSOLUTE_PATH_TO_REPO>/mcp/bin.cjs"],
+      "env": {
+        "MARROWNODE_MCP_TOKEN": "<YOUR_MARROWNODE_MCP_TOKEN>",
+        "MARROWNODE_PROJECT_ID": "<OPTIONAL_PROJECT_ID>"
+      }
+    }
+  }
+}
+```
+
+> Note: Compatible with standard MCP Streamable HTTP and `stdio` transports verified with the official `@modelcontextprotocol/sdk` client. No claims are made for specific third-party agent UIs not tested directly.
+
+
