@@ -132,6 +132,7 @@ export interface ProjectWorkstationContext {
   timeline: TimelineEvent[];
   evidenceItems: EvidenceItem[];
   dependencies: string[];
+  packageUsageMap?: Record<string, string[]>;
   modules: string[];
   coverage: AnalysisCoverage | null;
   summary: {
@@ -308,6 +309,7 @@ export async function getProjectWorkstationContext(
   let detectedCycles: string[][] = [];
   let timeline: TimelineEvent[] = [];
   let dependencies: string[] = [];
+  let packageUsageMap: Record<string, string[]> | undefined = undefined;
   let modules: string[] = [];
   let hasReadme = false;
   let readmePreview: string | null = null;
@@ -438,6 +440,9 @@ export async function getProjectWorkstationContext(
         dependencies = meta.allDependencies;
       } else if (Array.isArray(meta.sampleDependencies)) {
         dependencies = meta.sampleDependencies;
+      }
+      if (meta.packageUsageMap && typeof meta.packageUsageMap === 'object' && !Array.isArray(meta.packageUsageMap)) {
+        packageUsageMap = meta.packageUsageMap as Record<string, string[]>;
       }
 
       evidenceItems.push({
@@ -798,6 +803,7 @@ export async function getProjectWorkstationContext(
     timeline,
     evidenceItems,
     dependencies,
+    packageUsageMap,
     modules,
     coverage: computedCoverage,
     summary: {

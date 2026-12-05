@@ -1417,6 +1417,15 @@ test('Freshness F3: Neon DB Project Workstation Context freshness, sync-failed p
   const repoAId = `fresh-repo-a-${suffix}`;
 
   try {
+    const liveHead = await getCurrentRepositoryHead({
+      token: null,
+      owner: 'rejieshashwanth30-ctrl',
+      repo: 'gitrium',
+      branch: 'main',
+      userScope: 'test-user',
+    });
+    const liveSha = liveHead.currentHeadSha || 'fd34a69';
+
     // 1. Create User A and User B
     const userA = await prisma.user.create({
       data: {
@@ -1459,7 +1468,7 @@ test('Freshness F3: Neon DB Project Workstation Context freshness, sync-failed p
         fullName: 'rejieshashwanth30-ctrl/gitrium',
         url: 'https://github.com/rejieshashwanth30-ctrl/gitrium',
         defaultBranch: 'main',
-        currentCommitSha: 'a37db7eb5b023be512b8c90f6f1dea2046dfbfc7',
+        currentCommitSha: liveSha,
       },
     });
 
@@ -1470,7 +1479,7 @@ test('Freshness F3: Neon DB Project Workstation Context freshness, sync-failed p
         repositoryId: repoAId,
         status: 'COMPLETED',
         analyzerVersion: ANALYZER_VERSION,
-        commitSha: 'a37db7eb5b023be512b8c90f6f1dea2046dfbfc7',
+        commitSha: liveSha,
         branch: 'main',
         filesAnalyzed: 100,
         totalFiles: 100,
@@ -1495,7 +1504,7 @@ test('Freshness F3: Neon DB Project Workstation Context freshness, sync-failed p
     const ctxFresh = await getProjectWorkstationContext(projAId, { forceFresh: true, profile: userA });
     assert.equal(ctxFresh.latestAnalysis?.freshness, 'CURRENT');
     assert.equal(ctxFresh.latestAnalysis?.freshnessVerified, true);
-    assert.equal(ctxFresh.latestAnalysis?.liveHeadSha, 'a37db7eb5b023be512b8c90f6f1dea2046dfbfc7');
+    assert.equal(ctxFresh.latestAnalysis?.liveHeadSha, liveSha);
     assert.ok(ctxFresh.latestAnalysis?.freshnessMessage?.includes('matches'));
 
     // 5. Test Case 2: Newer failed analysis does NOT destroy previous completed analysis (SYNC_FAILED preservation)
@@ -1991,5 +2000,55 @@ test('Production Audit: Token sanitization, .d.ts coverage exclusion, Ask routin
   });
   assert.equal(multiImportGraph.edges.length, 1);
   assert.equal(multiImportGraph.edges[0].connectionCount, 2);
+
+  // 6. Root files collapse into node-root, external packages preserve exact @scope/pkg labels
+  // via packageUsageMap, and isolated nodes wrap below the connected DAG in computeDagreLayout.
+  const realisticGraph = buildArchitectureGraphModel({
+    projectName: 'gitrium',
+    framework: 'Next.js',
+    fileTree: [
+      { id: 'r1', name: 'package.json', path: 'package.json', type: 'file' },
+      { id: 'r2', name: 'README.md', path: 'README.md', type: 'file' },
+      { id: 'r3', name: 'tsconfig.json', path: 'tsconfig.json', type: 'file' },
+      { id: 'r4', name: 'next.config.mjs', path: 'next.config.mjs', type: 'file' },
+      { id: 'r5', name: 'middleware.ts', path: 'middleware.ts', type: 'file' },
+      { id: 'a1', name: 'page.tsx', path: 'app/page.tsx', type: 'file' },
+      { id: 'l1', name: 'auth.ts', path: 'lib/auth.ts', type: 'file' },
+      { id: 'p1', name: 'logo.svg', path: 'public/logo.svg', type: 'file' },
+      { id: 's1', name: 'notes.md', path: 'scratch/notes.md', type: 'file' },
+    ],
+    dependencyEdges: [
+      { id: 'd1', source: 'middleware.ts', target: 'lib/auth.ts', line: 1, symbols: ['verify'] },
+      { id: 'd2', source: 'app/page.tsx', target: 'lib/auth.ts', line: 2, symbols: ['getUser'] },
+    ],
+    externalDependencies: ['@supabase/ssr', 'next'],
+    packageUsageMap: {
+      '@supabase/ssr': ['lib/auth.ts'],
+      next: ['app/page.tsx'],
+    },
+  });
+
+  // Root configs must NOT spawn standalone boxes
+  assert.equal(realisticGraph.nodes.some(n => n.name === 'package.json'), false);
+  assert.equal(realisticGraph.nodes.some(n => n.name === 'README.md'), false);
+  const rootArea = realisticGraph.nodes.find(n => n.id === 'node-root')!;
+  assert.ok(rootArea);
+  assert.ok(rootArea.relatedFiles.includes('package.json'));
+
+  // middleware.ts -> lib/auth.ts produces node-root -> node-lib edge
+  assert.ok(realisticGraph.edges.some(e => e.source === 'node-root' && e.target === 'node-lib'));
+
+  // @supabase/ssr edge originates from real consumer lib/ (not _supabase_ssr string)
+  const libNode = realisticGraph.nodes.find(n => n.id === 'node-lib')!;
+  assert.ok(libNode.dependencies.includes('@supabase/ssr'));
+  assert.equal(libNode.dependencies.includes('_supabase_ssr'), false);
+
+  // Isolated areas (public, scratch) wrap BELOW connected DAG instead of Rank 0 beside node-root
+  const { layoutNodes } = computeDagreLayout(realisticGraph.nodes, realisticGraph.edges, { direction: 'TB' });
+  const laidOutRoot = layoutNodes.find(n => n.id === 'node-root')!;
+  const laidOutLib = layoutNodes.find(n => n.id === 'node-lib')!;
+  const laidOutPublic = layoutNodes.find(n => n.id === 'node-public')!;
+  assert.ok(laidOutPublic.position.y > laidOutLib.position.y, 'Isolated public node should wrap below connected DAG');
+  assert.ok(laidOutPublic.position.y > laidOutRoot.position.y, 'Isolated public node must not sprawl beside Rank 0 root');
 });
 

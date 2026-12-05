@@ -593,7 +593,11 @@ export default function DashboardPage() {
           )}
 
           {/* Main View Surface */}
-          <div className="p-3 sm:p-5 lg:p-6 max-w-7xl mx-auto space-y-5 sm:space-y-6 font-sans min-w-0">
+          <div
+            className={`p-3 sm:p-5 lg:p-6 ${
+              activeView === 'architecture' ? 'max-w-[1640px]' : 'max-w-7xl'
+            } mx-auto space-y-5 sm:space-y-6 font-sans min-w-0`}
+          >
             {/* If no project is connected yet and on overview */}
             {!selectedProject && activeView === 'overview' ? (
               <div className="space-y-6 animate-in fade-in-50 duration-150">
@@ -939,6 +943,7 @@ export default function DashboardPage() {
               <div className="animate-in fade-in-50 duration-150">
                 <ArchitectureGraph
                   key={selectedProject?.id || 'no-proj-arch'}
+                  projectId={selectedProject?.id}
                   nodes={projectContext?.nodes || []}
                   edges={projectContext?.edges || []}
                   dependencyEdges={projectContext?.dependencyEdges || []}
@@ -947,6 +952,7 @@ export default function DashboardPage() {
                   projectName={selectedProject?.name || projectContext?.project?.name}
                   framework={selectedProject?.framework || projectContext?.project?.framework || undefined}
                   externalDependencies={projectContext?.dependencies || []}
+                  packageUsageMap={projectContext?.packageUsageMap}
                   hasProject={Boolean(selectedProject)}
                   isAnalyzing={isAnalyzing || selectedProject?.analysisStatus === 'RUNNING'}
                   onConnectRepo={() => setShowRepoModal(true)}

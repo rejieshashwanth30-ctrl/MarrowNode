@@ -27,6 +27,10 @@ export interface ArchitectureNodeData extends NormalizedGraphNode {
   isDimmed?: boolean;
   isDirectTarget?: boolean; // Outbound from selected ("Uses")
   isDirectSource?: boolean; // Inbound to selected ("Used by")
+  isImpactTarget?: boolean;
+  isImpactDirect?: boolean;
+  isImpactTransitive?: boolean;
+  isSearchMatch?: boolean;
   onDrillDown?: (path: string) => void;
   width?: number;
   height?: number;
@@ -71,9 +75,13 @@ export const ArchitectureNodeComponent = memo(function ArchitectureNodeComponent
 }: NodeProps) {
   const nodeData = data as unknown as ArchitectureNodeData;
   const isSelected = selected || nodeData.isSelected;
-  const isDimmed = nodeData.isDimmed;
-  const isDirectTarget = nodeData.isDirectTarget;
-  const isDirectSource = nodeData.isDirectSource;
+  const isDimmed = Boolean(nodeData.isDimmed);
+  const isDirectTarget = Boolean(nodeData.isDirectTarget);
+  const isDirectSource = Boolean(nodeData.isDirectSource);
+  const isImpactTarget = Boolean(nodeData.isImpactTarget);
+  const isImpactDirect = Boolean(nodeData.isImpactDirect);
+  const isImpactTransitive = Boolean(nodeData.isImpactTransitive);
+  const isSearchMatch = Boolean(nodeData.isSearchMatch);
 
   const targetPos = nodeData.targetPosition || Position.Top;
   const sourcePos = nodeData.sourcePosition || Position.Bottom;
@@ -82,97 +90,113 @@ export const ArchitectureNodeComponent = memo(function ArchitectureNodeComponent
   const isExternal = Boolean(nodeData.isExternal);
   const isFile = nodeData.type === 'File';
 
-  // Distinct border & ring classes based on selection and role
-  let borderRingClass = 'border-border dark:border-[#2C3930] hover:border-forest/60 dark:hover:border-[#9AC6A7]/60';
-  if (isSelected) {
+  // Distinct high-contrast border & ring classes based on selection, impact, search, and role
+  let borderRingClass =
+    'border-border-strong dark:border-[#3A4D41] hover:border-forest dark:hover:border-[#9AC6A7]';
+
+  if (isImpactTarget) {
     borderRingClass =
-      'border-forest dark:border-[#9AC6A7] ring-2 ring-forest/40 dark:ring-[#9AC6A7]/40 shadow-lg';
+      'border-copper dark:border-[#FB923C] ring-2 ring-copper/45 dark:ring-[#FB923C]/45 shadow-lg';
+  } else if (isImpactDirect) {
+    borderRingClass =
+      'border-copper/85 dark:border-[#F59E0B] ring-2 ring-copper/30 dark:ring-[#F59E0B]/35 shadow-md';
+  } else if (isImpactTransitive) {
+    borderRingClass =
+      'border-amber-500/80 dark:border-[#FBBF24] ring-1.5 ring-amber-500/25 dark:ring-[#FBBF24]/30';
+  } else if (isSelected) {
+    borderRingClass =
+      'border-forest dark:border-[#34D399] ring-2 ring-forest/40 dark:ring-[#34D399]/40 shadow-lg';
+  } else if (isSearchMatch) {
+    borderRingClass =
+      'border-forest dark:border-[#6EE7B7] ring-2 ring-forest/35 dark:ring-[#6EE7B7]/35 shadow-md';
   } else if (isDirectTarget) {
     borderRingClass =
-      'border-forest dark:border-[#34D399] ring-1.5 ring-forest/30 dark:ring-[#34D399]/30';
+      'border-forest dark:border-[#34D399] ring-1.5 ring-forest/30 dark:ring-[#34D399]/35';
   } else if (isDirectSource) {
     borderRingClass =
-      'border-copper dark:border-[#FB923C] ring-1.5 ring-copper/30 dark:ring-[#FB923C]/30';
+      'border-copper dark:border-[#FB923C] ring-1.5 ring-copper/30 dark:ring-[#FB923C]/35';
   } else if (nodeData.isEntryPoint) {
-    borderRingClass = 'border-forest/60 dark:border-[#9AC6A7]/60 hover:border-forest dark:hover:border-[#9AC6A7]';
+    borderRingClass =
+      'border-forest/70 dark:border-[#689A78] hover:border-forest dark:hover:border-[#9AC6A7]';
   } else if (isExternal) {
-    borderRingClass = 'border-dashed border-border-strong dark:border-[#3A4A3E]';
+    borderRingClass =
+      'border-dashed border-border-strong dark:border-[#496050] hover:border-forest dark:hover:border-[#9AC6A7]';
   }
+
+  const dimClass = isDimmed ? 'opacity-35 hover:opacity-85' : 'opacity-100';
 
   // 1. ROOT PROJECT NODE (Large, distinctive, prominent)
   if (isRoot) {
     return (
       <div
-        className={`relative w-[280px] rounded-2xl border-2 bg-gradient-to-b from-surface to-surface-subtle dark:from-[#1A261E] dark:to-[#121A15] p-4 shadow-md font-sans transition-all duration-200 select-none ${borderRingClass} ${
-          isDimmed ? 'opacity-25' : 'opacity-100'
-        }`}
+        className={`relative w-[300px] rounded-2xl border-2 bg-gradient-to-b from-surface to-surface-subtle dark:from-[#1F3126] dark:to-[#152019] p-4 shadow-md font-sans transition-all duration-200 select-none ${borderRingClass} ${dimClass}`}
       >
         <div className="flex items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-6 h-6 rounded-lg bg-forest/20 dark:bg-forest/30 flex items-center justify-center shrink-0 text-forest dark:text-[#9AC6A7]">
+            <div className="w-6 h-6 rounded-lg bg-forest/15 dark:bg-[#243B2C] flex items-center justify-center shrink-0 text-forest dark:text-[#9AC6A7]">
               <Box className="w-3.5 h-3.5" />
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-forest dark:text-[#9AC6A7]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-forest dark:text-[#9AC6A7]">
               PROJECT ROOT
             </span>
           </div>
-          <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-semibold bg-forest/15 text-forest dark:bg-[#1E2E23] dark:text-[#9AC6A7]">
-            {nodeData.technology || 'Next.js'}
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-forest/15 text-forest dark:bg-[#243B2C] dark:text-[#A7D3B4]">
+            {nodeData.technology || 'Workspace'}
           </span>
         </div>
 
-        <div className="text-sm font-extrabold text-text-primary dark:text-white truncate mb-1" title={nodeData.name}>
+        <div className="text-[15px] font-extrabold text-text-primary dark:text-white truncate mb-1" title={nodeData.name}>
           {nodeData.name}
         </div>
-        <p className="text-[11px] text-text-muted leading-tight line-clamp-1 mb-2.5">
+        <p className="text-[11px] text-text-secondary dark:text-[#BFD0C4] leading-snug line-clamp-1 mb-2.5">
           {nodeData.description}
         </p>
 
-        <div className="flex items-center justify-between pt-2 border-t border-border/80 dark:border-[#2C3930] text-[10px] font-mono text-text-muted">
-          <span className="font-semibold text-text-secondary dark:text-[#EEF2ED]">
-            {nodeData.filesCount} files analyzed
+        <div className="flex items-center justify-between pt-2 border-t border-border/80 dark:border-[#324638] text-[11px] font-mono text-text-secondary dark:text-[#DCE6DF]">
+          <span className="font-semibold">
+            {nodeData.filesCount} files
           </span>
-          <span className="text-forest dark:text-[#9AC6A7]">
-            {nodeData.fanOut} areas configured →
+          <span className="text-forest dark:text-[#86EFAC]">
+            {nodeData.fanOut} connections →
           </span>
         </div>
 
-        {/* Source Handle (Root connects outward to Entrypoints) */}
         <Handle
           type="source"
           position={sourcePos}
           id="source"
-          className="!w-3 !h-3 !bg-forest dark:!bg-[#9AC6A7] !border-2 !border-surface dark:!border-[#121A15] transition-all"
+          className="!w-3 !h-3 !bg-forest dark:!bg-[#34D399] !border-2 !border-surface dark:!border-[#152019] transition-all"
         />
       </div>
     );
   }
 
-  // 2. EXTERNAL DEPENDENCY NODE (Distinctive pill/dashed styling)
+  // 2. EXTERNAL DEPENDENCY NODE (Distinctive dashed styling)
   if (isExternal) {
     return (
       <div
-        className={`relative w-[210px] rounded-xl border border-dashed bg-surface/75 dark:bg-[#121A15]/80 p-2.5 shadow-2xs font-sans transition-all duration-200 select-none ${borderRingClass} ${
-          isDimmed ? 'opacity-20' : 'opacity-100'
-        }`}
+        className={`relative w-[224px] rounded-xl border border-dashed bg-surface dark:bg-[#17211B] p-3 shadow-xs font-sans transition-all duration-200 select-none ${borderRingClass} ${dimClass}`}
       >
         <Handle
           type="target"
           position={targetPos}
           id="target"
-          className="!w-2 !h-2 !bg-text-muted dark:!bg-[#88A892] !border-2 !border-surface dark:!border-[#121A15]"
+          className="!w-2.5 !h-2.5 !bg-forest dark:!bg-[#88A892] !border-2 !border-surface dark:!border-[#17211B]"
         />
 
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-5 h-5 rounded bg-surface-muted dark:bg-[#1C2720] flex items-center justify-center shrink-0">
-            <ExternalLink className="w-3 h-3 text-text-muted dark:text-[#9AC6A7]" />
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-6 h-6 rounded-md bg-surface-muted dark:bg-[#233229] flex items-center justify-center shrink-0">
+            <ExternalLink className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-bold text-text-primary dark:text-[#EEF2ED] truncate">
+            <div
+              className="text-[13px] font-bold text-text-primary dark:text-white truncate"
+              title={nodeData.name}
+            >
               {nodeData.name}
             </div>
-            <div className="text-[9px] text-text-muted uppercase tracking-wider font-semibold">
-              External Package
+            <div className="text-[10px] text-text-muted dark:text-[#9FB3A6] uppercase tracking-wider font-semibold">
+              External · {nodeData.fanIn} area{nodeData.fanIn === 1 ? '' : 's'}
             </div>
           </div>
         </div>
@@ -181,106 +205,119 @@ export const ArchitectureNodeComponent = memo(function ArchitectureNodeComponent
           type="source"
           position={sourcePos}
           id="source"
-          className="!w-2 !h-2 !bg-text-muted dark:!bg-[#88A892] !border-2 !border-surface dark:!border-[#121A15]"
+          className="!w-2.5 !h-2.5 !bg-forest dark:!bg-[#88A892] !border-2 !border-surface dark:!border-[#17211B]"
         />
       </div>
     );
   }
 
-  // 3. FILE NODE (Clean, compact, code-focused)
+  // 3. FILE NODE (Clean, readable, code-focused)
   if (isFile) {
     return (
       <div
-        className={`relative w-[220px] rounded-xl border bg-surface dark:bg-[#151C17] p-2.5 shadow-2xs font-sans transition-all duration-200 select-none ${borderRingClass} ${
-          isDimmed ? 'opacity-25' : 'opacity-100'
-        }`}
+        className={`relative w-[246px] rounded-xl border bg-surface dark:bg-[#18221C] p-3 shadow-xs font-sans transition-all duration-200 select-none ${borderRingClass} ${dimClass}`}
       >
         <Handle
           type="target"
           position={targetPos}
           id="target"
-          className="!w-2.5 !h-2.5 !bg-forest dark:!bg-[#9AC6A7] !border-2 !border-surface dark:!border-[#151C17]"
+          className="!w-2.5 !h-2.5 !bg-forest dark:!bg-[#34D399] !border-2 !border-surface dark:!border-[#18221C]"
         />
 
-        <div className="flex items-center justify-between gap-1.5 mb-1 min-w-0">
+        <div className="flex items-center justify-between gap-2 mb-1 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            <div className="w-4 h-4 rounded bg-forest/10 dark:bg-[#1A261E] flex items-center justify-center shrink-0">
-              <FileCode className="w-3 h-3 text-forest dark:text-[#9AC6A7]" />
+            <div className="w-5 h-5 rounded bg-forest/10 dark:bg-[#233329] flex items-center justify-center shrink-0">
+              <FileCode className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
             </div>
-            <span className="text-xs font-bold text-text-primary dark:text-[#F2F4F0] truncate" title={nodeData.name}>
+            <span className="text-[13px] font-bold text-text-primary dark:text-white truncate" title={nodeData.name}>
               {nodeData.name}
             </span>
           </div>
 
-          <span className="px-1.5 py-0.2 rounded text-[9px] font-mono bg-surface-muted text-text-muted dark:bg-[#202722]">
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-surface-muted text-text-secondary dark:bg-[#24322A] dark:text-[#C5D1C8]">
             {nodeData.language || 'TS'}
           </span>
         </div>
 
-        <div className="text-[10px] text-text-muted font-mono truncate mb-1.5" title={nodeData.path}>
+        <div className="text-[11px] text-text-secondary dark:text-[#A8B9AE] font-mono truncate mb-2" title={nodeData.path}>
           {nodeData.path}
         </div>
 
-        <div className="flex items-center justify-between pt-1.5 border-t border-border/70 dark:border-[#2C3930] text-[9px] text-text-muted font-mono">
-          <span>{nodeData.fanIn} caller(s)</span>
-          <span>{nodeData.fanOut} import(s)</span>
+        <div className="flex items-center justify-between pt-1.5 border-t border-border/80 dark:border-[#2E3E34] text-[10px] text-text-secondary dark:text-[#C5D1C8] font-mono">
+          <span>{nodeData.fanIn} caller{nodeData.fanIn === 1 ? '' : 's'}</span>
+          <span>{nodeData.fanOut} import{nodeData.fanOut === 1 ? '' : 's'}</span>
         </div>
 
         <Handle
           type="source"
           position={sourcePos}
           id="source"
-          className="!w-2.5 !h-2.5 !bg-forest dark:!bg-[#9AC6A7] !border-2 !border-surface dark:!border-[#151C17]"
+          className="!w-2.5 !h-2.5 !bg-forest dark:!bg-[#34D399] !border-2 !border-surface dark:!border-[#18221C]"
         />
       </div>
     );
   }
 
   // 4. ARCHITECTURE / MODULE NODE (Standard functional area)
+  const cardWidthClass = nodeData.isEntryPoint ? 'w-[272px]' : 'w-[264px]';
+
   return (
     <div
-      className={`relative w-[250px] rounded-xl border bg-surface dark:bg-[#151C17] p-3 shadow-2xs font-sans transition-all duration-200 select-none ${borderRingClass} ${
-        isDimmed ? 'opacity-25' : 'opacity-100'
-      }`}
+      className={`relative ${cardWidthClass} rounded-xl border bg-surface dark:bg-[#18221C] p-3.5 shadow-sm font-sans transition-all duration-200 select-none ${borderRingClass} ${dimClass}`}
     >
       {/* Target Handle (Inbound) */}
       <Handle
         type="target"
         position={targetPos}
         id="target"
-        className="!w-2.5 !h-2.5 !bg-forest dark:!bg-[#9AC6A7] !border-2 !border-surface dark:!border-[#151C17] transition-all"
+        className="!w-2.5 !h-2.5 !bg-forest dark:!bg-[#34D399] !border-2 !border-surface dark:!border-[#18221C] transition-all"
       />
 
       {/* Node Header Row: Icon + Type Badge + Status Indicator */}
-      <div className="flex items-center justify-between gap-1.5 mb-1.5 min-w-0">
+      <div className="flex items-center justify-between gap-1.5 mb-2 min-w-0">
         <div className="flex items-center gap-1.5 min-w-0">
-          <div className="w-5 h-5 rounded-md bg-forest/10 dark:bg-[#1A261E] flex items-center justify-center shrink-0">
+          <div className="w-5 h-5 rounded-md bg-forest/10 dark:bg-[#233329] flex items-center justify-center shrink-0">
             {getNodeIcon(nodeData.type, nodeData.isEntryPoint, false)}
           </div>
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted truncate">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted dark:text-[#98ABA0] truncate">
             {nodeData.type}
           </span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          {nodeData.isEntryPoint && (
-            <span className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-forest/15 text-forest dark:bg-[#1E2E23] dark:text-[#9AC6A7] flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-forest dark:bg-[#9AC6A7] animate-pulse" />
+          {isImpactTarget && (
+            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-copper text-white dark:bg-[#4A2511] dark:text-[#FDBA74]">
+              Target
+            </span>
+          )}
+          {isImpactDirect && !isImpactTarget && (
+            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-copper/15 text-copper dark:bg-[#3A2013] dark:text-[#FB923C]">
+              Direct impact
+            </span>
+          )}
+          {isImpactTransitive && !isImpactDirect && !isImpactTarget && (
+            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-500/15 text-amber-700 dark:bg-[#3A280A] dark:text-[#FCD34D]">
+              Transitive
+            </span>
+          )}
+          {nodeData.isEntryPoint && !isImpactTarget && !isImpactDirect && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-forest/15 text-forest dark:bg-[#22392B] dark:text-[#6EE7B7] flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-forest dark:bg-[#34D399]" />
               <span>Entry</span>
             </span>
           )}
           {nodeData.isCycle && (
             <span
               title="Part of a circular dependency cycle"
-              className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-copper/15 text-copper dark:bg-[#2B1B15] dark:text-[#E69E7B] flex items-center gap-0.5"
+              className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-copper/15 text-copper dark:bg-[#382115] dark:text-[#FB923C] flex items-center gap-0.5"
             >
               <AlertTriangle className="w-2.5 h-2.5" />
               <span>Cycle</span>
             </span>
           )}
-          {nodeData.isIsolated && !nodeData.isEntryPoint && (
-            <span className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-surface-muted text-text-muted dark:bg-[#202722]">
-              Isolated
+          {nodeData.isIsolated && !nodeData.isEntryPoint && !isImpactTarget && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-muted text-text-secondary dark:bg-[#243028] dark:text-[#A9B9AE]">
+              Standalone
             </span>
           )}
         </div>
@@ -288,21 +325,21 @@ export const ArchitectureNodeComponent = memo(function ArchitectureNodeComponent
 
       {/* Node Name & Area Path */}
       <div className="min-w-0 mb-2">
-        <div className="text-xs font-bold text-text-primary dark:text-[#F2F4F0] truncate" title={nodeData.name}>
+        <div className="text-[14px] font-bold text-text-primary dark:text-white truncate leading-tight" title={nodeData.name}>
           {nodeData.name}
         </div>
-        <div className="text-[10px] text-text-muted font-mono truncate" title={nodeData.path}>
+        <div className="text-[11px] text-text-secondary dark:text-[#A8B9AE] font-mono truncate mt-0.5" title={nodeData.path}>
           {nodeData.path}
         </div>
       </div>
 
       {/* Node Stats Row: Files & In/Out Connections */}
-      <div className="flex items-center justify-between pt-2 border-t border-border/70 dark:border-[#2C3930] text-[10px] text-text-muted font-sans">
-        <span className="font-medium text-text-secondary dark:text-[#C6CDC7]">
+      <div className="flex items-center justify-between pt-2 border-t border-border/80 dark:border-[#2E3E34] text-[11px] font-sans">
+        <span className="font-semibold text-text-secondary dark:text-[#D5DFD8]">
           {nodeData.filesCount} {nodeData.filesCount === 1 ? 'file' : 'files'}
         </span>
 
-        <span className="font-mono text-[9px] text-text-muted">
+        <span className="font-mono text-[10px] text-text-secondary dark:text-[#B5C6BB]">
           {nodeData.fanIn} in · {nodeData.fanOut} out
         </span>
       </div>
@@ -314,7 +351,7 @@ export const ArchitectureNodeComponent = memo(function ArchitectureNodeComponent
             e.stopPropagation();
             nodeData.onDrillDown?.(nodeData.path);
           }}
-          className="mt-2 pt-1.5 border-t border-dashed border-border/60 dark:border-[#2C3930] flex items-center justify-between text-[10px] text-forest dark:text-[#9AC6A7] hover:underline cursor-pointer group"
+          className="mt-2 pt-1.5 border-t border-dashed border-border/70 dark:border-[#2E3E34] flex items-center justify-between text-[11px] text-forest dark:text-[#86EFAC] hover:underline cursor-pointer group"
         >
           <span className="font-medium flex items-center gap-1">
             <FolderGit2 className="w-3 h-3 shrink-0" />
@@ -329,7 +366,7 @@ export const ArchitectureNodeComponent = memo(function ArchitectureNodeComponent
         type="source"
         position={sourcePos}
         id="source"
-        className="!w-2.5 !h-2.5 !bg-forest dark:!bg-[#9AC6A7] !border-2 !border-surface dark:!border-[#151C17] transition-all"
+        className="!w-2.5 !h-2.5 !bg-forest dark:!bg-[#34D399] !border-2 !border-surface dark:!border-[#18221C] transition-all"
       />
     </div>
   );

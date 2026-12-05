@@ -81,17 +81,20 @@ export interface ArchitectureGraphModelResult {
  * Unpacks container directories like `src/` or `source/` so functional areas (app, components, lib, db)
  * are prominently represented in architecture diagrams.
  */
-export function getFunctionalArea(filePath: string): {
+export function getFunctionalArea(
+  filePath: string,
+  options?: { isFilePath?: boolean }
+): {
   areaId: string;
   areaName: string;
   areaPath: string;
   areaType: string;
   isEntryPoint: boolean;
 } {
-  const clean = filePath.replace(/^[./\\]+/, '');
+  const clean = filePath.replace(/\\/g, '/').replace(/^[./]+/, '');
   const parts = clean.split('/').filter(Boolean);
 
-  if (parts.length === 0) {
+  if (parts.length === 0 || (options?.isFilePath && parts.length === 1)) {
     return {
       areaId: 'node-root',
       areaName: 'Project Root',
@@ -210,6 +213,7 @@ export function buildArchitectureGraphModel(params: {
   projectName?: string;
   framework?: string;
   externalDependencies?: string[];
+  packageUsageMap?: Record<string, string[]>;
 }): ArchitectureGraphModelResult {
   const {
     nodes = [],
@@ -224,6 +228,7 @@ export function buildArchitectureGraphModel(params: {
     projectName = 'Project Root',
     framework,
     externalDependencies = [],
+    packageUsageMap,
   } = params;
 
   const isDrillDown = activeLevel !== 'root' && Boolean(activeLevel);
@@ -261,6 +266,7 @@ export function buildArchitectureGraphModel(params: {
     projectName,
     framework,
     externalDependencies,
+    packageUsageMap,
     depthMode,
   });
 }
@@ -279,6 +285,7 @@ function buildArchitectureLevelGraphModel(params: {
   projectName?: string;
   framework?: string;
   externalDependencies?: string[];
+  packageUsageMap?: Record<string, string[]>;
   depthMode: 'architecture' | 'modules';
 }): ArchitectureGraphModelResult {
   const {
@@ -292,6 +299,7 @@ function buildArchitectureLevelGraphModel(params: {
     projectName = 'Project Root',
     framework,
     externalDependencies = [],
+    packageUsageMap,
     depthMode,
   } = params;
 
@@ -319,13 +327,20 @@ function buildArchitectureLevelGraphModel(params: {
   }
 
   // 1. Identify functional architectural areas across all files in the tree
+  // Root-level files (package.json, README.md, tsconfig.json, next.config.*, etc.) belong to 'node-root'
+  // rather than spawning standalone horizontal Rank-0 nodes.
   const areaFilesMap = new Map<
     string,
     { areaId: string; name: string; path: string; type: string; isEntryPoint: boolean; files: string[] }
   >();
+  const rootFiles: string[] = [];
 
   for (const filePath of allTreePaths) {
-    const area = getFunctionalArea(filePath);
+    const area = getFunctionalArea(filePath, { isFilePath: true });
+    if (area.areaId === 'node-root') {
+      rootFiles.push(filePath);
+      continue;
+    }
     if (!areaFilesMap.has(area.areaId)) {
       areaFilesMap.set(area.areaId, {
         areaId: area.areaId,
@@ -342,7 +357,7 @@ function buildArchitectureLevelGraphModel(params: {
   // Also include any explicit nodes that were discovered if not already present
   for (const n of nodes) {
     const rawPath = n.id === 'node-app' ? '/' : n.id.replace(/^node-/, '');
-    if (rawPath === '/') continue;
+    if (rawPath === '/' || rawPath === 'root') continue;
     const area = getFunctionalArea(rawPath);
     if (!areaFilesMap.has(area.areaId)) {
       areaFilesMap.set(area.areaId, {
@@ -360,7 +375,7 @@ function buildArchitectureLevelGraphModel(params: {
   const cycleAreasSet = new Set<string>();
   for (const cycle of cycles) {
     for (const filePath of cycle) {
-      const area = getFunctionalArea(filePath);
+      const area = getFunctionalArea(filePath, { isFilePath: true });
       cycleAreasSet.add(area.areaId);
     }
   }
@@ -369,8 +384,8 @@ function buildArchitectureLevelGraphModel(params: {
   const edgeKeyMap = new Map<string, NormalizedGraphEdge>();
 
   for (const dep of dependencyEdges) {
-    const srcArea = getFunctionalArea(dep.source);
-    const tgtArea = getFunctionalArea(dep.target);
+    const srcArea = getFunctionalArea(dep.source, { isFilePath: true });
+    const tgtArea = getFunctionalArea(dep.target, { isFilePath: true });
 
     if (srcArea.areaId !== tgtArea.areaId) {
       const key = `${srcArea.areaId}->${tgtArea.areaId}`;
@@ -386,8 +401,8 @@ function buildArchitectureLevelGraphModel(params: {
       } else {
         const isCycleEdge = cycles.some(
           (c) =>
-            c.some((p) => getFunctionalArea(p).areaId === srcArea.areaId) &&
-            c.some((p) => getFunctionalArea(p).areaId === tgtArea.areaId)
+            c.some((p) => getFunctionalArea(p, { isFilePath: true }).areaId === srcArea.areaId) &&
+            c.some((p) => getFunctionalArea(p, { isFilePath: true }).areaId === tgtArea.areaId)
         );
 
         edgeKeyMap.set(key, {
@@ -425,11 +440,11 @@ function buildArchitectureLevelGraphModel(params: {
     fanIn: 0,
     fanOut: 0, // will be computed below
     isEntryPoint: true,
-    isCycle: false,
+    isCycle: cycleAreasSet.has(rootNodeId),
     isIsolated: false,
     dependencies: [],
     dependents: [],
-    relatedFiles: allTreePaths.filter((p) => !p.includes('/')).slice(0, 6),
+    relatedFiles: rootFiles.slice(0, 8),
     hasDrillDown: false,
     health: 'active',
     technology: framework || 'Fullstack',
@@ -468,16 +483,81 @@ function buildArchitectureLevelGraphModel(params: {
     }
   }
 
-  // 5. Connect External Dependencies if provided and relevant
+  // 5. Connect External Dependencies grounded in real AST packageUsageMap when available
   const externalNodes: NormalizedGraphNode[] = [];
   if (externalDependencies.length > 0 && depthMode === 'architecture') {
-    const keyExts = externalDependencies
-      .filter((d) => ['next', 'react', '@prisma/client', 'prisma', 'supabase', '@supabase/ssr', 'tailwindcss', 'express', 'postgresql', 'neon'].includes(d.toLowerCase()))
-      .slice(0, 4);
+    const architecturalPackages = new Set([
+      'next',
+      'react',
+      '@prisma/client',
+      'prisma',
+      'supabase',
+      '@supabase/supabase-js',
+      '@supabase/ssr',
+      'tailwindcss',
+      'express',
+      'fastify',
+      'postgresql',
+      'pg',
+      'neon',
+      '@neondatabase/serverless',
+      'drizzle-orm',
+      'mongoose',
+      '@xyflow/react',
+      'openai',
+      '@google/generative-ai',
+      'zod',
+    ]);
 
-    for (const ext of keyExts) {
+    const rankedExts = [...externalDependencies]
+      .filter((d) => {
+        const usageCount = packageUsageMap?.[d]?.length || 0;
+        return usageCount > 0 || architecturalPackages.has(d.toLowerCase());
+      })
+      .sort((a, b) => {
+        const aUsage = packageUsageMap?.[a]?.length || 0;
+        const bUsage = packageUsageMap?.[b]?.length || 0;
+        if (aUsage !== bUsage) return bUsage - aUsage;
+        const aKnown = architecturalPackages.has(a.toLowerCase()) ? 1 : 0;
+        const bKnown = architecturalPackages.has(b.toLowerCase()) ? 1 : 0;
+        return bKnown - aKnown;
+      })
+      .slice(0, 5);
+
+    for (const ext of rankedExts) {
       const extId = `node-ext-${ext.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-      const extName = ext.startsWith('@') ? ext : ext.charAt(0).toUpperCase() + ext.slice(1);
+      const extName = ext; // Keep exact package name (e.g. @supabase/ssr, @prisma/client, next)
+      const usageFiles = packageUsageMap?.[ext] || [];
+
+      const consumerAreas = new Map<string, string[]>();
+      for (const filePath of usageFiles) {
+        const area = getFunctionalArea(filePath, { isFilePath: true });
+        const targetId = area.areaId === 'node-root' || areaFilesMap.has(area.areaId) ? area.areaId : rootNodeId;
+        if (!consumerAreas.has(targetId)) consumerAreas.set(targetId, []);
+        consumerAreas.get(targetId)!.push(filePath);
+      }
+
+      if (consumerAreas.size === 0) {
+        // Manifest-declared dependency without tracked file-level import map: attach truthfully to Project Root (package.json)
+        consumerAreas.set(rootNodeId, ['package.json']);
+      }
+
+      const consumerEntries = Array.from(consumerAreas.entries());
+      for (const [consumerId, files] of consumerEntries) {
+        edgeKeyMap.set(`${consumerId}->${extId}`, {
+          id: `edge-${consumerId}-${extId}`,
+          source: consumerId,
+          target: extId,
+          relationship: 'uses',
+          confidence: usageFiles.length > 0 ? 1.0 : 0.85,
+          isExternal: true,
+          connectionCount: files.length,
+          evidence:
+            usageFiles.length > 0
+              ? `Imported by ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` (+${files.length - 3} more)` : ''}`
+              : 'Declared in package.json manifest',
+        });
+      }
 
       externalNodes.push({
         id: extId,
@@ -486,10 +566,13 @@ function buildArchitectureLevelGraphModel(params: {
         path: `package:${ext}`,
         type: 'External Dependency',
         category: 'External',
-        description: `External library dependency (${ext})`,
-        filesCount: 0,
+        description:
+          usageFiles.length > 0
+            ? `External package ${ext} (imported in ${usageFiles.length} file${usageFiles.length === 1 ? '' : 's'})`
+            : `External package ${ext} (package.json dependency)`,
+        filesCount: usageFiles.length,
         loc: 0,
-        fanIn: 1,
+        fanIn: consumerEntries.length,
         fanOut: 0,
         isEntryPoint: false,
         isCycle: false,
@@ -497,29 +580,22 @@ function buildArchitectureLevelGraphModel(params: {
         isExternal: true,
         dependencies: [],
         dependents: [],
-        relatedFiles: ['package.json'],
+        relatedFiles: usageFiles.length > 0 ? usageFiles.slice(0, 6) : ['package.json'],
         hasDrillDown: false,
         health: 'stable',
         technology: ext,
       });
-
-      // Connect from Services or Entrypoint to the external dependency
-      const consumerArea = Array.from(areaFilesMap.values()).find((a) =>
-        ext.includes('prisma') ? a.type === 'Database' || a.type === 'Services' : a.isEntryPoint || a.type === 'Services'
-      );
-      if (consumerArea) {
-        edgeKeyMap.set(`${consumerArea.areaId}->${extId}`, {
-          id: `edge-${consumerArea.areaId}-${extId}`,
-          source: consumerArea.areaId,
-          target: extId,
-          relationship: 'uses',
-          confidence: 1.0,
-          isExternal: true,
-          connectionCount: 1,
-          evidence: `Declared in package manifest and referenced in source code`,
-        });
-      }
     }
+  }
+
+  // Build unified human-readable name lookup across root, areas, and external packages
+  const nodeNameById = new Map<string, string>();
+  nodeNameById.set(rootNodeId, rootNode.name);
+  for (const [areaId, area] of Array.from(areaFilesMap.entries())) {
+    nodeNameById.set(areaId, area.name);
+  }
+  for (const extNode of externalNodes) {
+    nodeNameById.set(extNode.id, extNode.name);
   }
 
   // 6. Compute accurate fanIn, fanOut, dependencies and dependents
@@ -539,11 +615,23 @@ function buildArchitectureLevelGraphModel(params: {
     dependentsMap.get(edge.target)!.add(edge.source);
   }
 
-  // Update root node fanOut
+  // Update root & external node metrics + exact resolved display names
+  rootNode.fanIn = fanInMap.get(rootNodeId) || 0;
   rootNode.fanOut = fanOutMap.get(rootNodeId) || 0;
   rootNode.dependencies = Array.from(depsMap.get(rootNodeId) || []).map(
-    (id) => areaFilesMap.get(id)?.name || id.replace(/^node-/, '')
+    (id) => nodeNameById.get(id) || id.replace(/^node-ext-/, '').replace(/^node-/, '')
   );
+  rootNode.dependents = Array.from(dependentsMap.get(rootNodeId) || []).map(
+    (id) => nodeNameById.get(id) || id.replace(/^node-ext-/, '').replace(/^node-/, '')
+  );
+
+  for (const extNode of externalNodes) {
+    extNode.fanIn = fanInMap.get(extNode.id) || 0;
+    extNode.fanOut = fanOutMap.get(extNode.id) || 0;
+    extNode.dependents = Array.from(dependentsMap.get(extNode.id) || []).map(
+      (id) => nodeNameById.get(id) || id.replace(/^node-/, '')
+    );
+  }
 
   // 7. Normalize Area Nodes
   const normalizedAreaNodes: NormalizedGraphNode[] = Array.from(areaFilesMap.entries()).map(([areaId, area]) => {
@@ -582,10 +670,10 @@ function buildArchitectureLevelGraphModel(params: {
       isCycle,
       isIsolated,
       dependencies: Array.from(depsMap.get(areaId) || []).map(
-        (id) => areaFilesMap.get(id)?.name || id.replace(/^node-ext-/, '').replace(/^node-/, '')
+        (id) => nodeNameById.get(id) || id.replace(/^node-ext-/, '').replace(/^node-/, '')
       ),
       dependents: Array.from(dependentsMap.get(areaId) || []).map(
-        (id) => (id === rootNodeId ? projectName : areaFilesMap.get(id)?.name || id.replace(/^node-/, ''))
+        (id) => nodeNameById.get(id) || id.replace(/^node-ext-/, '').replace(/^node-/, '')
       ),
       relatedFiles: area.files.slice(0, 6),
       hasDrillDown,
@@ -1118,62 +1206,107 @@ export function computeDagreLayout(
   } = {}
 ) {
   const { direction = 'TB' } = options;
-
-  const dagreGraph = new dagre.graphlib.Graph();
-  dagreGraph.setDefaultEdgeLabel(() => ({}));
-  dagreGraph.setGraph({
-    rankdir: direction,
-    nodesep: 60,
-    ranksep: 85,
-    marginx: 50,
-    marginy: 50,
-  });
-
-  const nodeDimMap = new Map<string, { w: number; h: number }>();
-
-  nodes.forEach((node) => {
-    let w = 240;
-    let h = 96;
-
-    if (node.type === 'Root') {
-      w = 280;
-      h = 110;
-    } else if (node.isEntryPoint) {
-      w = 250;
-      h = 100;
-    } else if (node.isExternal) {
-      w = 210;
-      h = 68;
-    } else if (node.type === 'File') {
-      w = 220;
-      h = 76;
-    }
-
-    nodeDimMap.set(node.id, { w, h });
-    dagreGraph.setNode(node.id, { width: w, height: h });
-  });
-
-  edges.forEach((edge) => {
-    dagreGraph.setEdge(edge.source, edge.target);
-  });
-
-  dagre.layout(dagreGraph);
-
   const isTb = direction === 'TB';
 
+  const getNodeDims = (node: NormalizedGraphNode) => {
+    if (node.type === 'Root') return { w: 300, h: 116 };
+    if (node.isEntryPoint) return { w: 272, h: 108 };
+    if (node.isExternal) return { w: 224, h: 76 };
+    if (node.type === 'File') return { w: 246, h: 86 };
+    return { w: 264, h: 104 };
+  };
+
+  const connectedNodeIds = new Set<string>();
+  for (const e of edges) {
+    connectedNodeIds.add(e.source);
+    connectedNodeIds.add(e.target);
+  }
+
+  const connectedNodes = edges.length > 0 ? nodes.filter((n) => connectedNodeIds.has(n.id)) : [];
+  const isolatedNodes = edges.length > 0 ? nodes.filter((n) => !connectedNodeIds.has(n.id)) : nodes;
+
+  const positionById = new Map<string, { x: number; y: number }>();
+  const dimsById = new Map<string, { w: number; h: number }>();
+  nodes.forEach((n) => dimsById.set(n.id, getNodeDims(n)));
+
+  let minX = 0;
+  let maxX = 840;
+  let maxY = 0;
+
+  if (connectedNodes.length > 0) {
+    const dagreGraph = new dagre.graphlib.Graph();
+    dagreGraph.setDefaultEdgeLabel(() => ({}));
+    dagreGraph.setGraph({
+      rankdir: direction,
+      nodesep: 55,
+      ranksep: 85,
+      marginx: 40,
+      marginy: 40,
+    });
+
+    connectedNodes.forEach((node) => {
+      const dims = dimsById.get(node.id)!;
+      dagreGraph.setNode(node.id, { width: dims.w, height: dims.h });
+    });
+
+    edges.forEach((edge) => {
+      if (connectedNodeIds.has(edge.source) && connectedNodeIds.has(edge.target)) {
+        dagreGraph.setEdge(edge.source, edge.target);
+      }
+    });
+
+    dagre.layout(dagreGraph);
+
+    minX = Infinity;
+    maxX = -Infinity;
+    maxY = -Infinity;
+
+    connectedNodes.forEach((node) => {
+      const pos = dagreGraph.node(node.id) || { x: 0, y: 0 };
+      const dims = dimsById.get(node.id)!;
+      const topLeftX = pos.x - dims.w / 2;
+      const topLeftY = pos.y - dims.h / 2;
+      positionById.set(node.id, { x: topLeftX, y: topLeftY });
+      minX = Math.min(minX, topLeftX);
+      maxX = Math.max(maxX, topLeftX + dims.w);
+      maxY = Math.max(maxY, topLeftY + dims.h);
+    });
+  }
+
+  // Place isolated / standalone zero-degree nodes in a tidy wrapped grid below the connected graph
+  // so they never bloat Rank 0 horizontally across thousands of pixels.
+  if (isolatedNodes.length > 0) {
+    const spanWidth = Math.max(maxX - minX, 840);
+    const cellW = 264;
+    const cellH = 104;
+    const colGap = 32;
+    const rowGap = 28;
+    const cols = Math.max(2, Math.min(4, Math.floor((spanWidth + colGap) / (cellW + colGap))));
+    const totalGridWidth = Math.min(cols, isolatedNodes.length) * cellW + (Math.min(cols, isolatedNodes.length) - 1) * colGap;
+    const centerAnchor = connectedNodes.length > 0 ? (minX + maxX) / 2 : totalGridWidth / 2;
+    const startX = centerAnchor - totalGridWidth / 2;
+    const startY = connectedNodes.length > 0 ? maxY + 72 : 40;
+
+    isolatedNodes.forEach((node, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const dims = dimsById.get(node.id)!;
+      const x = startX + col * (cellW + colGap) + (cellW - dims.w) / 2;
+      const y = startY + row * (cellH + rowGap);
+      positionById.set(node.id, { x, y });
+    });
+  }
+
   const layoutNodes = nodes.map((node) => {
-    const pos = dagreGraph.node(node.id) || { x: 0, y: 0 };
-    const dims = nodeDimMap.get(node.id) || { w: 240, h: 96 };
+    const topLeft = positionById.get(node.id) || { x: 0, y: 0 };
+    const dims = dimsById.get(node.id) || { w: 264, h: 104 };
 
     return {
       id: node.id,
       type: 'architectureNode' as const,
       targetPosition: isTb ? Position.Top : Position.Left,
       sourcePosition: isTb ? Position.Bottom : Position.Right,
-      position: {
-        x: pos.x - dims.w / 2,
-        y: pos.y - dims.h / 2,
-      },
+      position: topLeft,
       data: {
         ...node,
         direction,

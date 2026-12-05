@@ -38,18 +38,21 @@ import {
   FolderGit2,
   AlertTriangle,
   X,
-  ExternalLink,
   Eye,
   EyeOff,
-  GitCommit,
-  GitPullRequest,
   Zap,
-  Box,
+  PanelRightClose,
+  PanelRightOpen,
+  Loader2,
+  Info,
+  CheckCircle2,
+  Focus,
 } from 'lucide-react';
 
 import {
   buildArchitectureGraphModel,
   computeDagreLayout,
+  getFunctionalArea,
   type NormalizedGraphNode,
   type NormalizedGraphEdge,
 } from '@/lib/analysis/architecture-graph-model';
@@ -63,6 +66,7 @@ import {
 } from '@/components/graph/ArchitectureEdgeComponent';
 
 export interface ArchitectureGraphProps {
+  projectId?: string;
   nodes?: ArchitectureNode[];
   edges?: ArchitectureEdge[];
   dependencyEdges?: any[];
@@ -72,6 +76,7 @@ export interface ArchitectureGraphProps {
   projectName?: string;
   framework?: string;
   externalDependencies?: string[];
+  packageUsageMap?: Record<string, string[]>;
   onSelectNode?: (nodeId: string) => void;
   onSelectFile?: (filePath: string) => void;
   onExploreFolder?: (folderPath: string) => void;
@@ -79,6 +84,19 @@ export interface ArchitectureGraphProps {
   hasProject?: boolean;
   isAnalyzing?: boolean;
   onConnectRepo?: () => void;
+}
+
+export interface ImpactOverlayState {
+  targetId: string;
+  targetPath: string;
+  targetName: string;
+  blastRating: string;
+  directNodeIds: Set<string>;
+  transitiveNodeIds: Set<string>;
+  directCount: number;
+  transitiveCount: number;
+  isLoading: boolean;
+  error?: string | null;
 }
 
 const nodeTypes = {
@@ -95,7 +113,11 @@ const edgeTypes = {
 function ArchitectureFlowCanvas({
   modelResult,
   activeId,
+  focusRequest,
   searchFilter,
+  impactOverlay,
+  onClearSearch,
+  onClearImpact,
   onSelectNode,
   onDrillDown,
   direction,
@@ -103,13 +125,18 @@ function ArchitectureFlowCanvas({
 }: {
   modelResult: ReturnType<typeof buildArchitectureGraphModel>;
   activeId: string | null;
+  focusRequest: { nodeId: string; seq: number } | null;
   searchFilter: string;
+  impactOverlay: ImpactOverlayState | null;
+  onClearSearch: () => void;
+  onClearImpact: () => void;
   onSelectNode: (id: string | null) => void;
   onDrillDown: (path: string) => void;
   direction: 'TB' | 'LR';
   showLabels: boolean;
 }) {
-  const { fitView, zoomIn, zoomOut, setCenter } = useReactFlow();
+  const { fitView, zoomIn, zoomOut } = useReactFlow();
+  const [showLegend, setShowLegend] = useState(true);
 
   // Compute Dagre hierarchical layout
   const { layoutNodes, layoutEdges } = useMemo(() => {
@@ -118,7 +145,7 @@ function ArchitectureFlowCanvas({
     });
   }, [modelResult.nodes, modelResult.edges, direction]);
 
-  // Identify connected nodes & edges when a node is selected
+  // Identify connected nodes & edges when a node is actively selected
   const { outboundTargetIds, inboundSourceIds, connectedEdgeIds } = useMemo(() => {
     const outTargets = new Set<string>();
     const inSources = new Set<string>();
@@ -144,37 +171,55 @@ function ArchitectureFlowCanvas({
     };
   }, [activeId, modelResult.edges]);
 
-  // Search match ids
+  // Non-destructive search matches
+  const hasActiveSearch = Boolean(searchFilter.trim());
   const searchMatchIds = useMemo(() => {
-    if (!searchFilter.trim()) return new Set<string>();
+    if (!hasActiveSearch) return new Set<string>();
     const q = searchFilter.trim().toLowerCase();
     const matches = new Set<string>();
     for (const n of modelResult.nodes) {
       if (
         n.name.toLowerCase().includes(q) ||
         n.path.toLowerCase().includes(q) ||
-        n.type.toLowerCase().includes(q)
+        n.type.toLowerCase().includes(q) ||
+        n.description.toLowerCase().includes(q) ||
+        n.relatedFiles?.some((f) => f.toLowerCase().includes(q))
       ) {
         matches.add(n.id);
       }
     }
     return matches;
-  }, [searchFilter, modelResult.nodes]);
+  }, [hasActiveSearch, searchFilter, modelResult.nodes]);
+
+  const hasImpactOverlay = Boolean(impactOverlay && !impactOverlay.isLoading && !impactOverlay.error);
 
   // Map into React Flow Node objects with interactive states
+  // IMPORTANT: When no node is selected, no search is active, and no impact overlay is active,
+  // zero nodes are dimmed so the entire graph reads crisp and clear on initial load.
   const flowNodes: Node[] = useMemo(() => {
     return layoutNodes.map((ln) => {
       const isSelected = ln.id === activeId;
       const isDirectTarget = outboundTargetIds.has(ln.id);
       const isDirectSource = inboundSourceIds.has(ln.id);
-      const isConnected = isSelected || isDirectTarget || isDirectSource;
+      const isConnectedToSelected = isSelected || isDirectTarget || isDirectSource;
 
-      // Handle dimming during selection or search
+      const isSearchMatch = hasActiveSearch && searchMatchIds.has(ln.id);
+      const isImpactTarget = Boolean(hasImpactOverlay && impactOverlay?.targetId === ln.id);
+      const isImpactDirect = Boolean(hasImpactOverlay && impactOverlay?.directNodeIds.has(ln.id));
+      const isImpactTransitive = Boolean(
+        hasImpactOverlay && impactOverlay?.transitiveNodeIds.has(ln.id)
+      );
+      const isImpactRelated = isImpactTarget || isImpactDirect || isImpactTransitive;
+
       let isDimmed = false;
-      if (activeId && !isConnected) {
-        isDimmed = true;
-      } else if (searchMatchIds.size > 0 && !searchMatchIds.has(ln.id) && !isConnected) {
-        isDimmed = true;
+      if (hasImpactOverlay) {
+        isDimmed = !isImpactRelated;
+      } else if (hasActiveSearch && activeId) {
+        isDimmed = !isConnectedToSelected && !isSearchMatch;
+      } else if (hasActiveSearch) {
+        isDimmed = searchMatchIds.size > 0 && !isSearchMatch;
+      } else if (activeId) {
+        isDimmed = !isConnectedToSelected;
       }
 
       return {
@@ -189,19 +234,67 @@ function ArchitectureFlowCanvas({
           isDimmed,
           isDirectTarget,
           isDirectSource,
+          isImpactTarget,
+          isImpactDirect,
+          isImpactTransitive,
+          isSearchMatch,
           onDrillDown,
         } as ArchitectureNodeData,
       };
     });
-  }, [layoutNodes, activeId, outboundTargetIds, inboundSourceIds, searchMatchIds, onDrillDown]);
+  }, [
+    layoutNodes,
+    activeId,
+    outboundTargetIds,
+    inboundSourceIds,
+    hasActiveSearch,
+    searchMatchIds,
+    hasImpactOverlay,
+    impactOverlay,
+    onDrillDown,
+  ]);
 
-  // Map into React Flow Edge objects with interactive states
+  // Map into React Flow Edge objects with directional clarity
   const flowEdges: Edge[] = useMemo(() => {
     return layoutEdges.map((le) => {
       const isConnected = connectedEdgeIds.has(le.id);
       const isOutbound = activeId ? le.source === activeId : false;
       const isInbound = activeId ? le.target === activeId : false;
-      const isDimmed = Boolean(activeId && !isConnected);
+
+      const edgeDirectImpact = Boolean(
+        hasImpactOverlay &&
+          ((le.source === impactOverlay?.targetId && impactOverlay?.directNodeIds.has(le.target)) ||
+            (le.target === impactOverlay?.targetId && impactOverlay?.directNodeIds.has(le.source)) ||
+            (impactOverlay?.directNodeIds.has(le.source) && le.target === impactOverlay?.targetId))
+      );
+      const edgeTransitiveImpact = Boolean(
+        hasImpactOverlay &&
+          !edgeDirectImpact &&
+          (impactOverlay?.directNodeIds.has(le.source) ||
+            impactOverlay?.directNodeIds.has(le.target) ||
+            impactOverlay?.transitiveNodeIds.has(le.source) ||
+            impactOverlay?.transitiveNodeIds.has(le.target))
+      );
+
+      let isDimmed = false;
+      if (hasImpactOverlay) {
+        isDimmed = !edgeDirectImpact && !edgeTransitiveImpact;
+      } else if (hasActiveSearch && !activeId) {
+        isDimmed =
+          searchMatchIds.size > 0 &&
+          !searchMatchIds.has(le.source) &&
+          !searchMatchIds.has(le.target);
+      } else if (activeId) {
+        isDimmed = !isConnected;
+      }
+
+      const arrowColor = edgeDirectImpact || isInbound
+        ? '#FB923C'
+        : isOutbound
+        ? '#34D399'
+        : edgeTransitiveImpact || le.data?.isCycle
+        ? '#F59E0B'
+        : '#7FA08B';
 
       return {
         id: le.id,
@@ -210,20 +303,31 @@ function ArchitectureFlowCanvas({
         type: 'architectureEdge',
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          width: 15,
-          height: 15,
-          color: isOutbound ? '#34D399' : isInbound ? '#FB923C' : '#6B7E72',
+          width: 16,
+          height: 16,
+          color: arrowColor,
         },
         data: {
           ...le.data,
           isOutboundFromSelected: isOutbound,
           isInboundToSelected: isInbound,
+          isImpactDirect: edgeDirectImpact,
+          isImpactTransitive: edgeTransitiveImpact,
           isDimmed,
           showLabelAlways: showLabels,
         } as ArchitectureEdgeData,
       };
     });
-  }, [layoutEdges, connectedEdgeIds, activeId, showLabels]);
+  }, [
+    layoutEdges,
+    connectedEdgeIds,
+    activeId,
+    showLabels,
+    hasActiveSearch,
+    searchMatchIds,
+    hasImpactOverlay,
+    impactOverlay,
+  ]);
 
   const [nodes, setNodes] = useState<Node[]>(flowNodes);
   const [edges, setEdges] = useState<Edge[]>(flowEdges);
@@ -233,18 +337,32 @@ function ArchitectureFlowCanvas({
     setEdges(flowEdges);
   }, [flowNodes, flowEdges]);
 
-  // Auto-fit on layout or level changes with a comfortable, readable zoom scale
+  // Controlled fitView: runs ONLY on structural layout/mode/level/direction changes (never on click or search)
   useEffect(() => {
     const timer = setTimeout(() => {
       fitView({
-        padding: 0.18,
+        padding: 0.14,
+        maxZoom: 1.35,
+        minZoom: 0.35,
+        duration: 320,
+      });
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [fitView, modelResult.levelTitle, direction, modelResult.depthMode, modelResult.nodes.length]);
+
+  // Focus specific node when user clicks a dependency pill in the Inspector Panel
+  useEffect(() => {
+    if (!focusRequest?.nodeId) return;
+    const timer = setTimeout(() => {
+      fitView({
+        nodes: [{ id: focusRequest.nodeId }],
+        padding: 0.45,
         maxZoom: 1.15,
-        minZoom: 0.55,
         duration: 350,
       });
-    }, 60);
+    }, 30);
     return () => clearTimeout(timer);
-  }, [fitView, modelResult.levelTitle, direction, modelResult.depthMode]);
+  }, [focusRequest, fitView]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => setNodes((nds) => applyNodeChanges(changes, nds)),
@@ -281,49 +399,131 @@ function ArchitectureFlowCanvas({
         minZoom={0.2}
         maxZoom={2.2}
         fitView
-        fitViewOptions={{ padding: 0.18, maxZoom: 1.15, minZoom: 0.55 }}
+        fitViewOptions={{ padding: 0.14, maxZoom: 1.35, minZoom: 0.35 }}
         proOptions={{ hideAttribution: true }}
         className="touch-none"
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} className="opacity-50 dark:opacity-25" />
+        <Background variant={BackgroundVariant.Dots} gap={22} size={1.1} className="opacity-45 dark:opacity-30" />
 
-        {/* Compact Dark-theme MiniMap */}
+        {/* Compact Theme-aware MiniMap */}
         <MiniMap
-          nodeStrokeColor="#34D399"
-          nodeColor="#1A261E"
-          maskColor="rgba(10, 16, 13, 0.75)"
-          className="!bg-[#0D1410] !border !border-[#2C3930] !rounded-lg !shadow-md hidden md:block !bottom-3 !right-3"
-          style={{ width: 140, height: 95 }}
+          pannable
+          zoomable
+          nodeStrokeWidth={2}
+          nodeStrokeColor={(n) => {
+            const d = n.data as unknown as ArchitectureNodeData;
+            if (d?.isSelected) return '#34D399';
+            if (d?.isImpactTarget || d?.isImpactDirect) return '#FB923C';
+            if (d?.isCycle) return '#F59E0B';
+            return '#557260';
+          }}
+          nodeColor={(n) => {
+            const d = n.data as unknown as ArchitectureNodeData;
+            if (d?.isImpactTarget) return '#7C2D12';
+            if (d?.isSelected) return '#1E4631';
+            if (d?.type === 'Root') return '#234231';
+            if (d?.isExternal) return '#1B251E';
+            return '#1D2922';
+          }}
+          maskColor="rgba(10, 16, 13, 0.72)"
+          className="!bg-surface/95 dark:!bg-[#0D1410] !border !border-border dark:!border-[#34453A] !rounded-lg !shadow-md hidden md:block !bottom-3 !right-3"
+          style={{ width: 152, height: 100 }}
         />
       </ReactFlow>
 
+      {/* Non-destructive Search Empty State Toast */}
+      {hasActiveSearch && searchMatchIds.size === 0 && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-surface/95 dark:bg-[#18221C]/95 border border-border dark:border-[#3A4D41] shadow-md text-xs">
+          <Search className="w-3.5 h-3.5 text-text-muted shrink-0" />
+          <span className="text-text-secondary dark:text-[#DCE5DF]">
+            No parts match <strong className="text-text-primary dark:text-white">&ldquo;{searchFilter}&rdquo;</strong>
+          </span>
+          <button
+            type="button"
+            onClick={onClearSearch}
+            className="px-2 py-0.5 rounded bg-forest/15 text-forest dark:bg-[#23392C] dark:text-[#6EE7B7] font-medium hover:underline"
+          >
+            Reset
+          </button>
+        </div>
+      )}
+
+      {/* Inline Impact Blast Radius Banner */}
+      {impactOverlay && (
+        <div className="absolute top-3 right-3 z-20 max-w-xs sm:max-w-sm rounded-xl bg-surface/95 dark:bg-[#18221C]/95 backdrop-blur-xs border border-copper/50 dark:border-[#FB923C]/50 shadow-md px-3 py-2 text-xs">
+          {impactOverlay.isLoading ? (
+            <div className="flex items-center gap-2 text-text-secondary dark:text-[#DCE5DF]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-copper dark:text-[#FB923C]" />
+              <span>Calculating blast radius for {impactOverlay.targetName}…</span>
+            </div>
+          ) : impactOverlay.error ? (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-copper dark:text-[#FB923C]">{impactOverlay.error}</span>
+              <button
+                type="button"
+                onClick={onClearImpact}
+                className="p-0.5 text-text-muted hover:text-text-primary dark:hover:text-white"
+                aria-label="Clear impact overlay"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 font-semibold text-text-primary dark:text-white">
+                  <Zap className="w-3.5 h-3.5 text-copper dark:text-[#FB923C] shrink-0" />
+                  <span className="truncate">Impact: {impactOverlay.targetName}</span>
+                  <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-copper/15 text-copper dark:bg-[#3A2013] dark:text-[#FDBA74]">
+                    {impactOverlay.blastRating}
+                  </span>
+                </div>
+                <div className="text-[11px] text-text-secondary dark:text-[#B5C6BB] mt-0.5">
+                  {impactOverlay.directCount} direct · {impactOverlay.transitiveCount} transitive consumer{impactOverlay.transitiveCount === 1 ? '' : 's'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClearImpact}
+                className="p-1 rounded hover:bg-surface-subtle dark:hover:bg-[#233229] text-text-muted hover:text-text-primary dark:hover:text-white shrink-0"
+                title="Clear impact highlight"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Embedded Quick Canvas Controls */}
-      <div className="absolute bottom-3 left-3 flex items-center gap-1.5 p-1 bg-surface/90 dark:bg-[#151C17]/90 backdrop-blur-xs border border-border dark:border-[#2C3930] rounded-lg shadow-sm z-10">
+      <div className="absolute bottom-3 left-3 flex items-center gap-1 p-1 bg-surface/95 dark:bg-[#18221C]/95 backdrop-blur-xs border border-border dark:border-[#3A4D41] rounded-lg shadow-sm z-10">
         <button
           type="button"
-          onClick={() => fitView({ padding: 0.18, maxZoom: 1.15, minZoom: 0.55, duration: 400 })}
-          title="Fit entire architecture graph in view"
-          className="p-1.5 rounded hover:bg-surface-subtle dark:hover:bg-[#1E2721] text-text-muted hover:text-text-primary dark:hover:text-white transition-colors"
+          onClick={() => fitView({ padding: 0.14, maxZoom: 1.35, minZoom: 0.35, duration: 350 })}
+          title="Fit graph in view"
+          className="px-2 py-1 rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors flex items-center gap-1 text-[11px] font-medium"
         >
-          <Maximize2 className="w-3.5 h-3.5" />
+          <Focus className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Fit</span>
         </button>
         <button
           type="button"
           onClick={() => {
             onSelectNode(null);
-            fitView({ padding: 0.18, maxZoom: 1.15, minZoom: 0.55, duration: 400 });
+            onClearImpact();
+            fitView({ padding: 0.14, maxZoom: 1.35, minZoom: 0.35, duration: 350 });
           }}
-          title="Reset zoom and selection"
-          className="p-1.5 rounded hover:bg-surface-subtle dark:hover:bg-[#1E2721] text-text-muted hover:text-text-primary dark:hover:text-white transition-colors"
+          title="Reset zoom, selection, and overlays"
+          className="p-1.5 rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors"
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
-        <div className="w-px h-3.5 bg-border dark:bg-[#2C3930]" />
+        <div className="w-px h-3.5 bg-border dark:bg-[#3A4D41]" />
         <button
           type="button"
           onClick={() => zoomIn({ duration: 250 })}
           title="Zoom in"
-          className="p-1.5 rounded hover:bg-surface-subtle dark:hover:bg-[#1E2721] text-text-muted hover:text-text-primary dark:hover:text-white transition-colors"
+          className="p-1.5 rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors"
         >
           <ZoomIn className="w-3.5 h-3.5" />
         </button>
@@ -331,37 +531,56 @@ function ArchitectureFlowCanvas({
           type="button"
           onClick={() => zoomOut({ duration: 250 })}
           title="Zoom out"
-          className="p-1.5 rounded hover:bg-surface-subtle dark:hover:bg-[#1E2721] text-text-muted hover:text-text-primary dark:hover:text-white transition-colors"
+          className="p-1.5 rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors"
         >
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* Visual Canvas Legend Overlay */}
-      <div className="absolute top-3 left-3 hidden min-[540px]:flex items-center gap-3 px-3 py-1.5 bg-surface/90 dark:bg-[#151C17]/90 backdrop-blur-xs border border-border/80 dark:border-[#2C3930] rounded-xl text-[10px] text-text-muted z-10 shadow-sm">
-        <span className="flex items-center gap-1 font-medium text-forest dark:text-[#9AC6A7]">
-          <span className="w-2 h-2 rounded-full bg-forest dark:bg-[#9AC6A7]" /> Entry point
-        </span>
-        <span className="flex items-center gap-1 font-medium">
-          <span className="w-2 h-2 rounded-full bg-border-strong dark:bg-[#4E6254]" /> Module / Area
-        </span>
-        <span className="flex items-center gap-1 font-medium">
-          <span className="w-3 h-0.5 bg-forest dark:bg-[#9AC6A7]" /> Imports
-        </span>
-        <span className="flex items-center gap-1 font-medium text-text-muted">
-          <span className="w-2.5 h-1 border border-dashed border-text-muted" /> External
-        </span>
-        {modelResult.cyclesDetectedCount > 0 && (
-          <span className="flex items-center gap-1 font-medium text-copper dark:text-[#E69E7B]">
-            <span className="w-2 h-2 rounded-full bg-copper dark:bg-[#E69E7B]" /> Circular
+      {/* Collapsible Visual Canvas Legend Overlay */}
+      <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setShowLegend(!showLegend)}
+          title={showLegend ? 'Hide legend' : 'Show legend'}
+          className="p-1.5 rounded-lg bg-surface/95 dark:bg-[#18221C]/95 backdrop-blur-xs border border-border dark:border-[#3A4D41] text-text-secondary dark:text-[#C5D1C8] hover:text-text-primary dark:hover:text-white shadow-sm min-[540px]:hidden"
+        >
+          <Info className="w-3.5 h-3.5" />
+        </button>
+
+        <div
+          className={`${
+            showLegend ? 'hidden min-[540px]:flex' : 'hidden'
+          } flex-wrap items-center gap-3 px-3 py-1.5 bg-surface/95 dark:bg-[#18221C]/95 backdrop-blur-xs border border-border dark:border-[#3A4D41] rounded-xl text-[11px] text-text-secondary dark:text-[#DCE5DF] shadow-sm`}
+        >
+          <span className="flex items-center gap-1.5 font-medium text-forest dark:text-[#6EE7B7]">
+            <span className="w-2 h-2 rounded-full bg-forest dark:bg-[#34D399]" /> Entrypoint
           </span>
-        )}
+          <span className="flex items-center gap-1.5 font-medium">
+            <span className="w-2 h-2 rounded-full bg-border-strong dark:bg-[#6E947A]" /> Module
+          </span>
+          <span className="flex items-center gap-1.5 font-medium text-forest dark:text-[#6EE7B7]">
+            <span className="w-3 h-0.5 bg-forest dark:bg-[#34D399]" /> Uses
+          </span>
+          <span className="flex items-center gap-1.5 font-medium text-copper dark:text-[#FB923C]">
+            <span className="w-3 h-0.5 bg-copper dark:bg-[#FB923C]" /> Used by
+          </span>
+          <span className="flex items-center gap-1.5 font-medium text-text-muted dark:text-[#9FB3A6]">
+            <span className="w-3 border-t border-dashed border-current" /> External
+          </span>
+          {modelResult.cyclesDetectedCount > 0 && (
+            <span className="flex items-center gap-1.5 font-medium text-amber-600 dark:text-[#FBBF24]">
+              <span className="w-2 h-2 rounded-full bg-amber-500" /> Cycle ({modelResult.cyclesDetectedCount})
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
 export function ArchitectureGraph({
+  projectId,
   nodes = [],
   edges = [],
   dependencyEdges = [],
@@ -371,6 +590,7 @@ export function ArchitectureGraph({
   projectName = 'Project Root',
   framework,
   externalDependencies = [],
+  packageUsageMap,
   onSelectNode,
   onSelectFile,
   onExploreFolder,
@@ -379,17 +599,21 @@ export function ArchitectureGraph({
   isAnalyzing = false,
   onConnectRepo,
 }: ArchitectureGraphProps) {
+  // IMPORTANT: Initial selection defaults to null (or explicit selectedNodeId) so the entire graph opens crisp without initial dimming.
   const [internalSelectedId, setInternalSelectedId] = useState<string | null>(
-    selectedNodeId || nodes[0]?.id || null
+    selectedNodeId || null
   );
   const [activeLevel, setActiveLevel] = useState<string>('root');
   const [depthMode, setDepthMode] = useState<'architecture' | 'modules' | 'files'>('architecture');
   const [direction, setDirection] = useState<'TB' | 'LR'>('TB');
   const [hideIsolated, setHideIsolated] = useState<boolean>(false);
   const [showLabels, setShowLabels] = useState<boolean>(false);
+  const [showInspector, setShowInspector] = useState<boolean>(true);
   const [searchFilter, setSearchFilter] = useState<string>('');
   const [showMobileDetails, setShowMobileDetails] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [focusRequest, setFocusRequest] = useState<{ nodeId: string; seq: number } | null>(null);
+  const [impactOverlay, setImpactOverlay] = useState<ImpactOverlayState | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Synchronize internal selection with external prop
@@ -399,13 +623,15 @@ export function ArchitectureGraph({
     }
   }, [selectedNodeId]);
 
-  // Reset drill-down if project switches
+  // Reset drill-down & overlays if project switches
   useEffect(() => {
     setActiveLevel('root');
-    setInternalSelectedId(nodes[0]?.id || null);
-  }, [nodes]);
+    setInternalSelectedId(null);
+    setImpactOverlay(null);
+    setSearchFilter('');
+  }, [projectId, nodes]);
 
-  // Build the normalized graph model
+  // Build the normalized graph model (non-destructive search: pass '' so graph topology remains intact)
   const modelResult = useMemo(() => {
     return buildArchitectureGraphModel({
       nodes,
@@ -415,11 +641,12 @@ export function ArchitectureGraph({
       fileTree,
       activeLevel,
       hideIsolated,
-      searchFilter,
+      searchFilter: '',
       depthMode,
       projectName,
       framework,
       externalDependencies,
+      packageUsageMap,
     });
   }, [
     nodes,
@@ -429,18 +656,32 @@ export function ArchitectureGraph({
     fileTree,
     activeLevel,
     hideIsolated,
-    searchFilter,
     depthMode,
     projectName,
     framework,
     externalDependencies,
+    packageUsageMap,
   ]);
 
-  // Selected node metadata
-  const activeId = internalSelectedId || modelResult.nodes[0]?.id || null;
+  // Selected node metadata (only populated when user actively selects a node)
+  const activeId = internalSelectedId;
   const activeNode = useMemo(() => {
-    return modelResult.nodes.find((n) => n.id === activeId) || modelResult.nodes[0] || null;
+    if (!activeId) return null;
+    return modelResult.nodes.find((n) => n.id === activeId) || null;
   }, [modelResult.nodes, activeId]);
+
+  const searchMatchCount = useMemo(() => {
+    const q = searchFilter.trim().toLowerCase();
+    if (!q) return 0;
+    return modelResult.nodes.filter(
+      (n) =>
+        n.name.toLowerCase().includes(q) ||
+        n.path.toLowerCase().includes(q) ||
+        n.type.toLowerCase().includes(q) ||
+        n.description.toLowerCase().includes(q) ||
+        n.relatedFiles?.some((f) => f.toLowerCase().includes(q))
+    ).length;
+  }, [searchFilter, modelResult.nodes]);
 
   const handleSelectNode = useCallback(
     (id: string | null) => {
@@ -452,10 +693,19 @@ export function ArchitectureGraph({
     [onSelectNode]
   );
 
+  const handleFocusAndSelectNode = useCallback(
+    (id: string) => {
+      handleSelectNode(id);
+      setFocusRequest((prev) => ({ nodeId: id, seq: (prev?.seq || 0) + 1 }));
+    },
+    [handleSelectNode]
+  );
+
   const handleDrillDown = useCallback((path: string) => {
     setActiveLevel(path);
     setDepthMode('modules');
     setInternalSelectedId(null);
+    setImpactOverlay(null);
     setSearchFilter('');
   }, []);
 
@@ -463,8 +713,109 @@ export function ArchitectureGraph({
     setActiveLevel('root');
     setDepthMode('architecture');
     setInternalSelectedId(null);
+    setImpactOverlay(null);
     setSearchFilter('');
   }, []);
+
+  // Fetch inline Change Impact blast radius directly from verified API
+  const handleShowInlineImpact = useCallback(
+    async (node: NormalizedGraphNode) => {
+      if (impactOverlay?.targetId === node.id && !impactOverlay.isLoading) {
+        setImpactOverlay(null);
+        return;
+      }
+
+      if (!projectId) {
+        onNavigateToImpact?.(node.path);
+        return;
+      }
+
+      // Determine verified target path for /api/projects/[id]/impact
+      let queryTarget = node.path;
+      if (node.path === '/') {
+        queryTarget = node.relatedFiles?.[0] || 'package.json';
+      } else if (node.path.startsWith('package:')) {
+        queryTarget = node.relatedFiles?.[0] || 'package.json';
+      }
+
+      setImpactOverlay({
+        targetId: node.id,
+        targetPath: queryTarget,
+        targetName: node.name,
+        blastRating: 'LOADING',
+        directNodeIds: new Set(),
+        transitiveNodeIds: new Set(),
+        directCount: 0,
+        transitiveCount: 0,
+        isLoading: true,
+        error: null,
+      });
+
+      try {
+        const res = await fetch(
+          `/api/projects/${encodeURIComponent(projectId)}/impact?target=${encodeURIComponent(queryTarget)}&changeType=interface`,
+          { credentials: 'include' }
+        );
+        const data = await res.json();
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || 'Could not compute blast radius.');
+        }
+
+        const resolveConsumerNodeId = (consumerPath: string): string | null => {
+          if (depthMode === 'files') {
+            return `file-${consumerPath}`;
+          }
+          if (modelResult.isDrillDown) {
+            const matched = modelResult.nodes.find(
+              (n) => consumerPath === n.path || consumerPath.startsWith(`${n.path}/`)
+            );
+            return matched ? matched.id : null;
+          }
+          const area = getFunctionalArea(consumerPath, { isFilePath: true });
+          return area.areaId;
+        };
+
+        const directIds = new Set<string>();
+        const transitiveIds = new Set<string>();
+
+        for (const item of data.directConsumers || []) {
+          const nid = resolveConsumerNodeId(item.path);
+          if (nid && nid !== node.id) directIds.add(nid);
+        }
+        for (const item of data.transitiveConsumers || []) {
+          const nid = resolveConsumerNodeId(item.path);
+          if (nid && nid !== node.id && !directIds.has(nid)) transitiveIds.add(nid);
+        }
+
+        setImpactOverlay({
+          targetId: node.id,
+          targetPath: queryTarget,
+          targetName: node.name,
+          blastRating: data.blastRating || 'ISOLATED',
+          directNodeIds: directIds,
+          transitiveNodeIds: transitiveIds,
+          directCount: data.directConsumersCount ?? directIds.size,
+          transitiveCount: data.transitiveConsumersCount ?? transitiveIds.size,
+          isLoading: false,
+          error: null,
+        });
+      } catch (err: any) {
+        setImpactOverlay({
+          targetId: node.id,
+          targetPath: queryTarget,
+          targetName: node.name,
+          blastRating: 'ERROR',
+          directNodeIds: new Set(),
+          transitiveNodeIds: new Set(),
+          directCount: 0,
+          transitiveCount: 0,
+          isLoading: false,
+          error: err?.message || 'Unable to compute impact right now.',
+        });
+      }
+    },
+    [impactOverlay, projectId, onNavigateToImpact, depthMode, modelResult.isDrillDown, modelResult.nodes]
+  );
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
@@ -643,25 +994,31 @@ export function ArchitectureGraph({
                 </Button>
               )}
 
-              {/* Search Filter */}
-              <div className="relative flex items-center min-w-[130px] sm:min-w-[160px]">
+              {/* Search Filter (non-destructive: dims non-matches without destroying graph structure) */}
+              <div className="relative flex items-center min-w-[140px] sm:min-w-[180px]">
                 <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 pointer-events-none" />
                 <input
                   type="text"
                   value={searchFilter}
                   onChange={(e) => setSearchFilter(e.target.value)}
-                  placeholder="Search parts…"
-                  aria-label="Search architecture parts"
-                  className="w-full h-8 pl-8 pr-2.5 bg-surface border border-border rounded-lg text-xs font-sans text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-forest dark:bg-[#151C17] dark:border-[#2C3930] dark:text-[#F2F4F0]"
+                  placeholder="Highlight parts…"
+                  aria-label="Highlight architecture parts"
+                  className="w-full h-8 pl-8 pr-12 bg-surface border border-border rounded-lg text-xs font-sans text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-forest dark:bg-[#151C17] dark:border-[#3A4D41] dark:text-[#F2F4F0]"
                 />
                 {searchFilter && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchFilter('')}
-                    className="absolute right-2 text-text-muted hover:text-text-primary p-0.5"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
+                  <div className="absolute right-2 flex items-center gap-1">
+                    <span className="text-[10px] font-mono text-text-muted">
+                      {searchMatchCount}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSearchFilter('')}
+                      className="text-text-muted hover:text-text-primary dark:hover:text-white p-0.5"
+                      title="Clear search"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -672,7 +1029,9 @@ export function ArchitectureGraph({
                 size="sm"
                 onClick={() => setHideIsolated(!hideIsolated)}
                 title={hideIsolated ? 'Show all parts including standalone folders' : 'Hide unconnected standalone parts'}
-                className="h-8 px-2.5 text-xs font-medium gap-1"
+                className={`h-8 px-2.5 text-xs font-medium gap-1 ${
+                  hideIsolated ? 'border-forest text-forest dark:text-[#6EE7B7]' : ''
+                }`}
               >
                 {hideIsolated ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                 <span className="hidden sm:inline">{hideIsolated ? 'Show all' : 'Hide isolated'}</span>
@@ -686,7 +1045,7 @@ export function ArchitectureGraph({
                 onClick={() => setShowLabels(!showLabels)}
                 title="Toggle edge relationship labels"
                 className={`h-8 px-2.5 text-xs font-medium gap-1 ${
-                  showLabels ? 'border-forest text-forest dark:text-[#9AC6A7]' : ''
+                  showLabels ? 'border-forest text-forest dark:text-[#6EE7B7]' : ''
                 }`}
               >
                 <span>Labels</span>
@@ -702,6 +1061,19 @@ export function ArchitectureGraph({
                 className="h-8 px-2.5 text-xs font-mono font-medium"
               >
                 <span>{direction === 'TB' ? '↓ TB' : '→ LR'}</span>
+              </Button>
+
+              {/* Toggle Inspector Drawer */}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowInspector(!showInspector)}
+                title={showInspector ? 'Expand graph width (hide details panel)' : 'Show details panel'}
+                className="h-8 px-2.5 text-xs font-medium hidden lg:flex items-center gap-1"
+              >
+                {showInspector ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
+                <span className="hidden xl:inline">{showInspector ? 'Expand' : 'Details'}</span>
               </Button>
 
               {/* Fullscreen Button */}
@@ -720,12 +1092,18 @@ export function ArchitectureGraph({
         </CardHeader>
       </Card>
 
-      {/* Main Grid: Interactive Canvas (8 cols) + Inspector Pane (4 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 font-sans items-start">
+      {/* Main Grid: Interactive Canvas (9 or 12 cols) + Collapsible Inspector Pane (3 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 font-sans items-start">
         {/* Graph Canvas Container */}
-        <div className="lg:col-span-8 min-w-0">
+        <div className={`${showInspector ? 'lg:col-span-9' : 'lg:col-span-12'} min-w-0`}>
           <Card className="flex flex-col overflow-hidden font-sans border-border dark:border-[#2C3930]">
-            <CardContent className="p-0 relative h-[520px] sm:h-[620px] lg:h-[700px] bg-ivory/40 dark:bg-[#101512] overflow-hidden">
+            <CardContent
+              className={`p-0 relative ${
+                isFullscreen
+                  ? 'h-[calc(100vh-115px)]'
+                  : 'h-[460px] sm:h-[580px] lg:h-[calc(100vh-225px)] min-h-[580px]'
+              } bg-ivory/40 dark:bg-[#0D1310] overflow-hidden`}
+            >
               {modelResult.nodes.length === 0 ? (
                 <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3">
                   <Layers className="w-7 h-7 text-text-muted opacity-50" />
@@ -734,7 +1112,7 @@ export function ArchitectureGraph({
                       No matching architecture parts
                     </div>
                     <p className="text-xs text-text-muted">
-                      No nodes matched your active search or isolation filters in this view.
+                      No nodes are visible with the current isolation filter.
                     </p>
                   </div>
                   <Button
@@ -753,10 +1131,14 @@ export function ArchitectureGraph({
               ) : (
                 <ReactFlowProvider>
                   <ArchitectureFlowCanvas
-                    key={`${activeLevel}-${direction}-${hideIsolated}-${searchFilter}-${depthMode}`}
+                    key={`${activeLevel}-${direction}-${hideIsolated}-${depthMode}`}
                     modelResult={modelResult}
                     activeId={activeId}
+                    focusRequest={focusRequest}
                     searchFilter={searchFilter}
+                    impactOverlay={impactOverlay}
+                    onClearSearch={() => setSearchFilter('')}
+                    onClearImpact={() => setImpactOverlay(null)}
                     onSelectNode={handleSelectNode}
                     onDrillDown={handleDrillDown}
                     direction={direction}
@@ -768,31 +1150,37 @@ export function ArchitectureGraph({
           </Card>
 
           {/* Mobile Inspector Drawer Button */}
-          {activeNode && (
-            <div className="mt-3 lg:hidden">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setShowMobileDetails(!showMobileDetails)}
-                className="w-full text-xs font-medium h-10 gap-1.5 justify-between px-4 bg-surface dark:bg-[#151C17] border-border dark:border-[#2C3930]"
-              >
-                <span className="flex items-center gap-1.5 truncate">
-                  <Layers className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
-                  <span>Part Details:</span>
+          <div className="mt-3 lg:hidden">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowMobileDetails(!showMobileDetails)}
+              className="w-full text-xs font-medium h-10 gap-1.5 justify-between px-4 bg-surface dark:bg-[#151C17] border-border dark:border-[#2C3930]"
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <Layers className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
+                <span>{activeNode ? 'Part Details:' : 'Architecture Overview'}</span>
+                {activeNode && (
                   <strong className="text-text-primary dark:text-white truncate">{activeNode.name}</strong>
-                </span>
-                <span className="text-[11px] text-text-muted shrink-0">
-                  {showMobileDetails ? 'Hide details ▲' : 'View details ▼'}
-                </span>
-              </Button>
-            </div>
-          )}
+                )}
+              </span>
+              <span className="text-[11px] text-text-muted shrink-0">
+                {showMobileDetails ? 'Hide details ▲' : 'View details ▼'}
+              </span>
+            </Button>
+          </div>
         </div>
 
-        {/* Part Details Inspector Panel */}
+        {/* Part Details & Architecture Overview Inspector Panel */}
         <div
-          className={`lg:col-span-4 min-w-0 ${
-            showMobileDetails ? 'block' : 'hidden lg:block'
+          className={`lg:col-span-3 min-w-0 ${
+            showMobileDetails
+              ? showInspector
+                ? 'block'
+                : 'block lg:hidden'
+              : showInspector
+              ? 'hidden lg:block'
+              : 'hidden'
           }`}
         >
           {activeNode ? (
@@ -803,17 +1191,27 @@ export function ArchitectureGraph({
                     <Layers className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
                     <CardTitle className="text-sm font-semibold">Part Details</CardTitle>
                   </div>
-                  <Badge
-                    variant={activeNode.health === 'stable' ? 'success' : 'forest'}
-                    size="xs"
-                    className="font-sans font-medium uppercase"
-                  >
-                    {activeNode.type}
-                  </Badge>
+                  <div className="flex items-center gap-1.5">
+                    <Badge
+                      variant={activeNode.health === 'stable' ? 'success' : 'forest'}
+                      size="xs"
+                      className="font-sans font-medium uppercase"
+                    >
+                      {activeNode.type}
+                    </Badge>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectNode(null)}
+                      title="Clear selection"
+                      className="p-0.5 rounded text-text-muted hover:text-text-primary dark:hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </CardHeader>
 
-              <CardContent className="p-3.5 sm:p-4 space-y-4 flex-1 overflow-y-auto max-h-[700px] font-sans min-w-0">
+              <CardContent className="p-3.5 sm:p-4 space-y-4 flex-1 overflow-y-auto max-h-[calc(100vh-275px)] min-h-[420px] font-sans min-w-0">
                 {/* Name, Path & Exploration CTA */}
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-baseline justify-between gap-2">
@@ -821,7 +1219,7 @@ export function ArchitectureGraph({
                       {activeNode.name}
                     </h3>
                     <span className="text-xs text-text-muted font-mono shrink-0">
-                      /{activeNode.path}
+                      /{activeNode.path === '/' ? '' : activeNode.path}
                     </span>
                   </div>
 
@@ -829,7 +1227,7 @@ export function ArchitectureGraph({
                     {activeNode.description}
                   </p>
 
-                  {/* Primary Actions: Explore area & View in Files & Show Change Impact */}
+                  {/* Primary Actions: Explore area & Show in Files & Inline Show Impact */}
                   <div className="flex flex-wrap items-center gap-2 pt-2">
                     {activeNode.hasDrillDown && (
                       <Button
@@ -863,20 +1261,60 @@ export function ArchitectureGraph({
                       <span>Show in Files</span>
                     </Button>
 
-                    {/* Change Impact Integration */}
-                    {onNavigateToImpact && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => onNavigateToImpact(activeNode.path)}
-                        className="h-8 text-xs font-medium gap-1.5 px-3 text-copper dark:text-[#E69E7B] border-copper/40 hover:bg-copper/10"
-                      >
+                    {/* Inline Change Impact Overlay Button */}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={impactOverlay?.isLoading && impactOverlay?.targetId === activeNode.id}
+                      onClick={() => handleShowInlineImpact(activeNode)}
+                      className={`h-8 text-xs font-medium gap-1.5 px-3 ${
+                        impactOverlay?.targetId === activeNode.id
+                          ? 'bg-copper/15 text-copper dark:bg-[#3A2013] dark:text-[#FB923C] border-copper/60'
+                          : 'text-copper dark:text-[#E69E7B] border-copper/40 hover:bg-copper/10'
+                      }`}
+                    >
+                      {impactOverlay?.isLoading && impactOverlay?.targetId === activeNode.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
                         <Zap className="w-3.5 h-3.5" />
-                        <span>Show Impact</span>
-                      </Button>
-                    )}
+                      )}
+                      <span>
+                        {impactOverlay?.targetId === activeNode.id && !impactOverlay.isLoading
+                          ? 'Hide Impact'
+                          : 'Show Impact'}
+                      </span>
+                    </Button>
                   </div>
+
+                  {/* Inline Impact Summary Link to Full View */}
+                  {impactOverlay?.targetId === activeNode.id && !impactOverlay.isLoading && !impactOverlay.error && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-copper/10 dark:bg-[#2A1910] border border-copper/30 dark:border-[#FB923C]/30 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-copper dark:text-[#FB923C]">
+                          Blast Radius: {impactOverlay.blastRating}
+                        </span>
+                        <span className="font-mono text-[10px] text-text-secondary dark:text-[#DCE5DF]">
+                          {impactOverlay.directCount} direct · {impactOverlay.transitiveCount} transitive
+                        </span>
+                      </div>
+                      {impactOverlay.directCount === 0 && impactOverlay.transitiveCount === 0 && (
+                        <p className="text-[11px] text-text-secondary dark:text-[#C5D1C8]">
+                          No internal importers reference this target directly.
+                        </p>
+                      )}
+                      {onNavigateToImpact && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateToImpact(impactOverlay.targetPath)}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-copper dark:text-[#FDBA74] hover:underline"
+                        >
+                          <span>Open Full Impact Analyzer</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Stats Grid: Real Metrics */}
@@ -922,7 +1360,7 @@ export function ArchitectureGraph({
                                   n.path.toLowerCase() === depName.toLowerCase() ||
                                   n.id.includes(depName.toLowerCase())
                               );
-                              if (target) handleSelectNode(target.id);
+                              if (target) handleFocusAndSelectNode(target.id);
                             }}
                             className="px-2 py-1 rounded-md font-sans text-xs bg-surface border border-border hover:border-forest text-text-primary dark:bg-[#1C2620] dark:border-[#324237] dark:text-[#EEF2ED] dark:hover:bg-[#233028] font-medium break-words transition-colors"
                           >
@@ -956,7 +1394,7 @@ export function ArchitectureGraph({
                                   n.path.toLowerCase() === depName.toLowerCase() ||
                                   n.id.includes(depName.toLowerCase())
                               );
-                              if (target) handleSelectNode(target.id);
+                              if (target) handleFocusAndSelectNode(target.id);
                             }}
                             className="px-2 py-1 rounded-md font-sans text-xs bg-surface border border-border hover:border-copper text-text-primary dark:bg-[#1C2620] dark:border-[#324237] dark:text-[#EEF2ED] dark:hover:bg-[#233028] font-medium break-words transition-colors"
                           >
@@ -1011,9 +1449,87 @@ export function ArchitectureGraph({
               </CardContent>
             </Card>
           ) : (
-            <Card className="h-full flex flex-col items-center justify-center p-8 text-center text-text-muted text-xs font-sans">
-              <Layers className="w-6 h-6 mb-2 opacity-40" />
-              <span>Select any project part to view its dependencies, dependents, and files.</span>
+            <Card className="h-full flex flex-col font-sans border-border dark:border-[#2C3930] shadow-2xs">
+              <CardHeader className="bg-surface-subtle dark:bg-[#1A221D] p-3.5 border-b border-border dark:border-border-dark">
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Network className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
+                    <CardTitle className="text-sm font-semibold">Architecture Overview</CardTitle>
+                  </div>
+                  <Badge variant="forest" size="xs" className="font-mono uppercase">
+                    {modelResult.depthMode}
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="p-3.5 sm:p-4 space-y-4 flex-1 overflow-y-auto max-h-[calc(100vh-275px)] font-sans text-xs">
+                <p className="text-text-secondary dark:text-[#C6CDC7] leading-relaxed">
+                  Click any node on the graph to highlight its direct callers and dependencies, inspect source files, or run inline blast-radius analysis.
+                </p>
+
+                <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-surface-subtle dark:bg-[#1A221D] border border-border dark:border-border-dark text-center">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Parts</span>
+                    <span className="text-sm font-bold text-text-primary dark:text-white">
+                      {modelResult.nodes.length}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Edges</span>
+                    <span className="text-sm font-bold text-forest dark:text-[#6EE7B7]">
+                      {modelResult.totalConnections}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Cycles</span>
+                    <span
+                      className={`text-sm font-bold ${
+                        modelResult.cyclesDetectedCount > 0
+                          ? 'text-copper dark:text-[#FB923C]'
+                          : 'text-text-secondary dark:text-[#C5D1C8]'
+                      }`}
+                    >
+                      {modelResult.cyclesDetectedCount}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Quick Jump: Key Areas */}
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-text-muted font-semibold block mb-2">
+                    Key subsystems ({modelResult.nodes.filter((n) => !n.isIsolated).length})
+                  </span>
+                  <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
+                    {modelResult.nodes
+                      .filter((n) => !n.isExternal)
+                      .slice(0, 12)
+                      .map((node) => (
+                        <button
+                          key={node.id}
+                          type="button"
+                          onClick={() => handleFocusAndSelectNode(node.id)}
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-surface dark:bg-[#17211B] border border-border dark:border-[#2E3E34] hover:border-forest dark:hover:border-[#6EE7B7] text-left transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-text-primary dark:text-white truncate">
+                              {node.name}
+                            </div>
+                            <div className="text-[10px] font-mono text-text-muted truncate">
+                              {node.filesCount} files · {node.fanIn} in / {node.fanOut} out
+                            </div>
+                          </div>
+                          <ArrowRight className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                        </button>
+                      ))}
+                  </div>
+                </div>
+
+                {modelResult.cyclesDetectedCount === 0 && (
+                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-forest/10 dark:bg-[#192D21] text-forest dark:text-[#6EE7B7] text-[11px]">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Zero circular dependencies detected across analyzed modules.</span>
+                  </div>
+                )}
+              </CardContent>
             </Card>
           )}
         </div>
