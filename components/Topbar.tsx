@@ -14,7 +14,10 @@ import {
   Github,
   ChevronDown,
   Download,
+  Lock,
+  Crown,
 } from 'lucide-react';
+import type { EntitlementSummary } from '@/lib/payments/entitlements';
 
 interface TopbarProps {
   onOpenSearch: () => void;
@@ -25,8 +28,16 @@ interface TopbarProps {
     name: string;
     githubOwner?: string | null;
   } | null;
-  projects?: Array<{ id: string; name: string; githubOwner?: string | null }>;
+  projects?: Array<{
+    id: string;
+    name: string;
+    githubOwner?: string | null;
+    slotNumber?: number;
+    isLocked?: boolean;
+  }>;
   onSelectProject?: (projectId: string) => void;
+  entitlement?: EntitlementSummary | null;
+  onUpgradeClick?: () => void;
   gitHubTokenExpired?: boolean;
 }
 
@@ -37,6 +48,8 @@ export function Topbar({
   project,
   projects = [],
   onSelectProject,
+  entitlement = null,
+  onUpgradeClick,
   gitHubTokenExpired = false,
 }: TopbarProps) {
   const { resolvedTheme, setTheme } = useTheme();
@@ -90,30 +103,61 @@ export function Topbar({
               </button>
 
               {dropdownOpen && (
-                <div className="absolute left-0 top-full mt-1.5 w-60 max-w-[calc(100vw-2rem)] bg-surface border border-border dark:bg-[#151C17] dark:border-border-dark rounded-md shadow-xl py-1 z-50">
-                  <div className="px-3 py-1.5 text-[10px] uppercase font-semibold text-text-muted border-b border-border dark:border-border-dark">
-                    Switch Active Project
+                <div className="absolute left-0 top-full mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-surface border border-border dark:bg-[#151C17] dark:border-border-dark rounded-md shadow-xl py-1 z-50">
+                  <div className="px-3 py-1.5 text-[10px] uppercase font-semibold text-text-muted border-b border-border dark:border-border-dark flex items-center justify-between gap-2">
+                    <span>Switch Active Project</span>
+                    <span className="font-mono">
+                      {entitlement?.isPremium
+                        ? `${entitlement.connectedCount}/5`
+                        : `${Math.min(entitlement?.connectedCount ?? 1, 1)}/1`}
+                    </span>
                   </div>
-                  {projects.map((p) => (
+                  {projects.map((p) => {
+                    const locked = Boolean(p.isLocked);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setDropdownOpen(false);
+                          if (locked) {
+                            if (onUpgradeClick) onUpgradeClick();
+                          } else if (onSelectProject) {
+                            onSelectProject(p.id);
+                          }
+                        }}
+                        className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 hover:bg-surface-subtle dark:hover:bg-[#1A221D] transition-colors ${
+                          locked
+                            ? 'text-text-muted opacity-85'
+                            : p.id === project?.id
+                            ? 'font-bold text-forest dark:text-[#9AC6A7]'
+                            : 'text-text-primary dark:text-white'
+                        }`}
+                      >
+                        <span className="truncate">{p.name}</span>
+                        {locked ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-copper shrink-0">
+                            <Lock className="w-3 h-3" /> Locked
+                          </span>
+                        ) : p.id === project?.id ? (
+                          <span className="text-[10px] text-forest dark:text-[#9AC6A7] shrink-0">Active</span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                  {entitlement && !entitlement.isPremium && onUpgradeClick && (
                     <button
-                      key={p.id}
                       type="button"
                       onClick={() => {
                         setDropdownOpen(false);
-                        if (onSelectProject) onSelectProject(p.id);
+                        onUpgradeClick();
                       }}
-                      className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 hover:bg-surface-subtle dark:hover:bg-[#1A221D] transition-colors ${
-                        p.id === project?.id
-                          ? 'font-bold text-forest dark:text-[#9AC6A7]'
-                          : 'text-text-primary dark:text-white'
-                      }`}
+                      className="w-full text-left px-3 py-2 text-[11px] font-semibold text-forest dark:text-[#86EFAC] border-t border-border dark:border-border-dark hover:bg-forest/5 flex items-center justify-between gap-2"
                     >
-                      <span className="truncate">{p.name}</span>
-                      {p.id === project?.id && (
-                        <span className="text-[10px] text-forest dark:text-[#9AC6A7] shrink-0">Active</span>
-                      )}
+                      <span>Unlock 5 repositories</span>
+                      <span className="font-mono">₹90</span>
                     </button>
-                  ))}
+                  )}
                 </div>
               )}
             </div>
@@ -141,6 +185,24 @@ export function Topbar({
             ⌘K
           </kbd>
         </button>
+
+        {/* Plan Status Pill */}
+        {entitlement && (
+          entitlement.isPremium ? (
+            <span className="hidden md:inline-flex items-center gap-1 h-7 px-2 rounded bg-forest/10 border border-forest/30 text-[11px] font-medium text-forest dark:text-[#86EFAC] dark:border-[#3D5947]">
+              <Crown className="w-3 h-3 shrink-0" />
+              <span>Premium · {entitlement.connectedCount}/5</span>
+            </span>
+          ) : onUpgradeClick ? (
+            <button
+              type="button"
+              onClick={onUpgradeClick}
+              className="hidden md:inline-flex items-center gap-1 h-7 px-2.5 rounded bg-forest text-white text-[11px] font-medium hover:bg-forest/90 transition-colors shrink-0"
+            >
+              <span>Upgrade · ₹90</span>
+            </button>
+          ) : null
+        )}
 
         {/* Subtle Install App action when browser exposes valid install capability */}
         {canInstall && !isStandalone && (

@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, getOrCreateCurrentProfile } from '@/lib/auth';
 import { listUserProjects, createProject } from '@/lib/services/projects';
+import {
+  RepositoryLimitError,
+  getUserRepositoryAccessSnapshot,
+} from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,8 +19,16 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const projects = await listUserProjects();
-    return NextResponse.json({ projects });
+    const profile = await getOrCreateCurrentProfile(user);
+    const [projects, snapshot] = await Promise.all([
+      listUserProjects(),
+      getUserRepositoryAccessSnapshot(profile.id),
+    ]);
+    return NextResponse.json({
+      projects,
+      entitlement: snapshot.entitlement,
+      slots: snapshot.slots,
+    });
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Failed to fetch projects' },
@@ -59,9 +71,20 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ project: newProject }, { status: 201 });
   } catch (error: any) {
+    if (error instanceof RepositoryLimitError || error?.name === 'RepositoryLimitError') {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code || 'UPGRADE_REQUIRED',
+          upgradeRequired: Boolean(error.upgradeRequired),
+          entitlement: error.entitlement,
+        },
+        { status: error.statusCode || 403 }
+      );
+    }
     return NextResponse.json(
       { error: error?.message || 'Failed to create project' },
-      { status: 500 }
+      { status: error?.statusCode || 500 }
     );
   }
 }

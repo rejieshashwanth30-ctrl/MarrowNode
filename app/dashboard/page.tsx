@@ -21,6 +21,9 @@ import { ProjectSettings } from '@/components/ProjectSettings';
 import { DeveloperOnboarding } from '@/components/DeveloperOnboarding';
 import { PullRequestListPanel } from '@/components/PullRequestListPanel';
 import { McpAgentsDashboard } from '@/components/McpAgentsDashboard';
+import { RepositoryAccessSection } from '@/components/RepositoryAccessSection';
+import { RazorpayCheckoutPanel } from '@/components/RazorpayCheckoutPanel';
+import type { EntitlementSummary, RepositorySlotInfo } from '@/lib/payments/entitlements';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import {
@@ -56,6 +59,9 @@ export default function DashboardPage() {
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysisErrorCategory, setAnalysisErrorCategory] = useState<string | null>(null);
   const [showRepoModal, setShowRepoModal] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [entitlement, setEntitlement] = useState<EntitlementSummary | null>(null);
+  const [slots, setSlots] = useState<RepositorySlotInfo[]>([]);
 
   const [syncStatusMessage, setSyncStatusMessage] = useState<string | null>(null);
   const [focusedFilePath, setFocusedFilePath] = useState<string | undefined>(undefined);
@@ -179,6 +185,34 @@ export default function DashboardPage() {
         const activeData = await activeRes.json();
         if (activeData.user) setUser(activeData.user);
         if (activeData.projects) setProjects(activeData.projects);
+        if (activeData.entitlement) setEntitlement(activeData.entitlement);
+        if (activeData.slots) setSlots(activeData.slots);
+
+        // Background self-healing payment recovery if a previous Premium order is pending/unverified
+        if (activeData.entitlement?.hasPendingPremiumOrder && !activeData.entitlement?.isPremium) {
+          fetch('/api/payments/reconcile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((rec) => {
+              if (rec?.recovered && rec.entitlement) {
+                setEntitlement(rec.entitlement);
+                if (rec.slots) setSlots(rec.slots);
+                fetch('/api/projects/active')
+                  .then((ar) => (ar.ok ? ar.json() : null))
+                  .then((ad) => {
+                    if (ad?.user) setUser(ad.user);
+                    if (ad?.projects) setProjects(ad.projects);
+                    if (ad?.entitlement) setEntitlement(ad.entitlement);
+                    if (ad?.slots) setSlots(ad.slots);
+                  })
+                  .catch(() => {});
+              }
+            })
+            .catch(() => {});
+        }
 
         if (activeData.hasActiveProject && activeData.project) {
           const activeProjId = targetProjectId || activeData.project.id;
@@ -203,6 +237,8 @@ export default function DashboardPage() {
         if (projectsRes.ok) {
           const projectsData = await projectsRes.json();
           setProjects(projectsData.projects || []);
+          if (projectsData.entitlement) setEntitlement(projectsData.entitlement);
+          if (projectsData.slots) setSlots(projectsData.slots);
         }
       }
     } catch (err) {
@@ -237,6 +273,11 @@ export default function DashboardPage() {
         const data = await res.json();
         setProjectContext(data.context);
         triggerBackgroundFreshness(projectId);
+      } else if (res.status === 403) {
+        const errData = await res.json().catch(() => ({}));
+        setIsLoadingContext(false);
+        setShowUpgradeModal(true);
+        setAnalysisError(errData?.error || 'Upgrade to Premium (₹90 one-time) to access locked repositories.');
       } else {
         await fetchProjectContext(projectId);
       }
@@ -404,6 +445,18 @@ export default function DashboardPage() {
     }
   };
 
+  const handleEntitlementUpdated = async (
+    nextEntitlement: EntitlementSummary,
+    nextSlots?: RepositorySlotInfo[] | null
+  ) => {
+    setEntitlement(nextEntitlement);
+    if (nextSlots) setSlots(nextSlots);
+    await fetchDashboardData(selectedProjectId || undefined);
+    if (nextEntitlement.isPremium) {
+      setAnalysisError(null);
+    }
+  };
+
   const handleSelectCommandAction = (type: string, target: string) => {
     if (type === 'view') {
       setActiveView(target as DashboardView);
@@ -451,6 +504,8 @@ export default function DashboardPage() {
           project={selectedProject}
           projects={projects}
           onSelectProject={handleSelectProject}
+          entitlement={entitlement}
+          onUpgradeClick={() => setShowUpgradeModal(true)}
           gitHubTokenExpired={projectContext?.latestAnalysis?.tokenValid === false}
         />
 
@@ -606,8 +661,20 @@ export default function DashboardPage() {
                 {/* Repository Browser / Connect Widget */}
                 <RepositorySelector
                   onRepositoryConnected={handleRepoConnected}
+                  onUpgradeClick={() => setShowUpgradeModal(true)}
                   className="mb-6"
                 />
+
+                {entitlement && (
+                  <RepositoryAccessSection
+                    entitlement={entitlement}
+                    slots={slots}
+                    selectedProjectId={selectedProjectId}
+                    onSelectProject={handleSelectProject}
+                    onConnectRepo={() => setShowRepoModal(true)}
+                    onUpgradeClick={() => setShowUpgradeModal(true)}
+                  />
+                )}
 
                 {/* Initial Blank Coverage Indicator */}
                 <ContextCoverageWidget coverage={null} />
@@ -682,6 +749,18 @@ export default function DashboardPage() {
                 <ContextCoverageWidget
                   coverage={projectContext?.coverage || null}
                 />
+
+                {/* 1B. Repository Access & Plan Slots (1/1 Free vs 5/5 Premium) */}
+                {entitlement && (
+                  <RepositoryAccessSection
+                    entitlement={entitlement}
+                    slots={slots}
+                    selectedProjectId={selectedProject?.id}
+                    onSelectProject={handleSelectProject}
+                    onConnectRepo={() => setShowRepoModal(true)}
+                    onUpgradeClick={() => setShowUpgradeModal(true)}
+                  />
+                )}
 
                 {/* Unanalyzed banner if project has no analysis yet */}
                 {(!latestAnalysis || latestAnalysis.status === 'PENDING') && (
@@ -1089,6 +1168,9 @@ export default function DashboardPage() {
                 <ProjectSettings
                   key={selectedProject?.id || 'no-proj-settings'}
                   project={selectedProject}
+                  user={user}
+                  entitlement={entitlement}
+                  onEntitlementUpdated={handleEntitlementUpdated}
                   onProjectUpdated={() => fetchDashboardData(selectedProject?.id)}
                   onNavigateToMcp={() => setActiveView('mcp')}
                 />
@@ -1104,7 +1186,39 @@ export default function DashboardPage() {
           <div className="max-w-2xl w-full max-h-[90vh] overflow-y-auto rounded-lg shadow-2xl">
             <RepositorySelector
               onRepositoryConnected={handleRepoConnected}
+              onUpgradeClick={() => {
+                setShowRepoModal(false);
+                setShowUpgradeModal(true);
+              }}
               onCancel={() => setShowRepoModal(false)}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Upgrade to Premium (₹90 One-Time) Modal */}
+      {showUpgradeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-charcoal/65 backdrop-blur-sm animate-in fade-in-50">
+          <div className="max-w-2xl w-full max-h-[90vh] overflow-y-auto rounded-lg shadow-2xl relative bg-surface dark:bg-[#131915] border border-border dark:border-border-dark p-3 sm:p-4 space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+                MarrowNode Repository Access Upgrade
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowUpgradeModal(false)}
+                aria-label="Close upgrade modal"
+                className="p-1.5 rounded text-text-muted hover:text-text-primary dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <RazorpayCheckoutPanel
+              compact
+              customerName={user?.displayName}
+              customerEmail={user?.email}
+              initialEntitlement={entitlement}
+              onEntitlementUpdated={handleEntitlementUpdated}
             />
           </div>
         </div>
@@ -1119,6 +1233,7 @@ export default function DashboardPage() {
         project={selectedProject}
         projects={projects}
         onSelectProject={handleSelectProject}
+        onUpgradeClick={() => setShowUpgradeModal(true)}
         user={user}
       />
 

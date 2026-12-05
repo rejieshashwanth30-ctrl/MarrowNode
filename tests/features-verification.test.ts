@@ -80,6 +80,31 @@ import { validateProjectPath, sanitizeMcpOutput } from '../lib/mcp/security';
 import { deriveMcpConnectionStatus } from '../lib/mcp/status';
 import manifest from '../app/manifest';
 import { invalidateProjectContextCache } from '../lib/services/project-context';
+import { NextRequest } from 'next/server';
+import {
+  MIN_RAZORPAY_AMOUNT_PAISE,
+  PREMIUM_PRICE_PAISE,
+  CreateOrderRequestSchema,
+  VerifyPaymentRequestSchema,
+  RazorpayConfigError,
+  computeRazorpaySignature,
+  verifyRazorpayPaymentSignature,
+  verifyRazorpayWebhookSignature,
+  classifyRazorpayError,
+} from '../lib/payments/razorpay';
+import {
+  RepositoryLimitError,
+  PaymentVerificationError,
+  assertCanConnectRepository,
+  assertProjectUnlocked,
+  getUserRepositoryAccessSnapshot,
+  verifyAndFinalizeCheckoutPayment,
+  processRazorpayWebhook,
+  reconcilePendingPaymentsForUser,
+} from '../lib/payments/entitlements';
+import { POST as createOrderPOST } from '../app/api/create-order/route';
+import { POST as verifyPaymentPOST } from '../app/api/verify-payment/route';
+import { ensureMarrowNodeSchema } from '../lib/db/init';
 
 function makeBaseContext(overrides?: Partial<ProjectWorkstationContext>): ProjectWorkstationContext {
   return {
@@ -2918,5 +2943,460 @@ test('Project Structure Graph UX Polish: Minimap removed, human-readable labels 
   assert.ok(graphSrc.includes('Technical details'));
   assert.ok(graphSrc.includes('Node ID') && graphSrc.includes('Node Type'));
   assert.ok(graphSrc.includes('Inbound Fan-In (Used by)') && graphSrc.includes('Outbound Fan-Out (Uses)'));
+});
+
+// =========================================================================
+// 15. RAZORPAY STANDARD WEB CHECKOUT END-TO-END & SECURITY TESTS
+// =========================================================================
+test('Razorpay Checkout: Secret hygiene, validation, HMAC-SHA256 verification, live order API & DB isolation', async () => {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+
+  // Ensure .env variables are loaded in standalone node --test runtime (just like Next.js/Prisma)
+  const envFile = path.join(repoRoot, '.env');
+  if (fs.existsSync(envFile)) {
+    for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+      const m = line.match(/^([A-Za-z0-9_]+)=(.*)$/);
+      if (m && !process.env[m[1]]) {
+        process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+      }
+    }
+  }
+
+  // 1. Secret & Credential Hygiene: KEY_SECRET and literal keys must NEVER be hardcoded in source files
+  const panelSrc = fs.readFileSync(path.join(repoRoot, 'components', 'RazorpayCheckoutPanel.tsx'), 'utf8');
+  const checkoutPageSrc = fs.readFileSync(path.join(repoRoot, 'app', 'checkout', 'page.tsx'), 'utf8');
+  const settingsSrc = fs.readFileSync(path.join(repoRoot, 'components', 'ProjectSettings.tsx'), 'utf8');
+  const helperSrc = fs.readFileSync(path.join(repoRoot, 'lib', 'payments', 'razorpay.ts'), 'utf8');
+  const createOrderSrc = fs.readFileSync(path.join(repoRoot, 'app', 'api', 'create-order', 'route.ts'), 'utf8');
+  const verifySrc = fs.readFileSync(path.join(repoRoot, 'app', 'api', 'verify-payment', 'route.ts'), 'utf8');
+
+  assert.equal(panelSrc.includes('RAZORPAY_KEY_SECRET'), false, 'Client component must NEVER reference KEY_SECRET');
+  assert.equal(checkoutPageSrc.includes('RAZORPAY_KEY_SECRET'), false, 'Checkout page must NEVER reference KEY_SECRET');
+  assert.equal(settingsSrc.includes('RAZORPAY_KEY_SECRET'), false, 'Settings component must NEVER reference KEY_SECRET');
+  assert.ok(panelSrc.includes('https://checkout.razorpay.com/v1/checkout.js'), 'Checkout must include Razorpay script');
+  assert.ok(panelSrc.includes('NEXT_PUBLIC_RAZORPAY_KEY_ID'), 'Checkout must read public key ID env var');
+  assert.ok(panelSrc.includes('ondismiss') && panelSrc.includes('payment.failed'), 'Checkout must handle dismiss & failed events');
+
+  for (const [label, src] of [
+    ['panel', panelSrc],
+    ['checkoutPage', checkoutPageSrc],
+    ['helper', helperSrc],
+    ['createOrder', createOrderSrc],
+    ['verify', verifySrc],
+  ]) {
+    assert.equal(/rzp_(?:test|live)_[A-Za-z0-9]+/.test(src), false, `${label} must never hardcode Razorpay Key ID`);
+    assert.equal(src.includes(process.env.RAZORPAY_KEY_SECRET || '__unused__'), false, `${label} must never hardcode KEY_SECRET`);
+  }
+
+  // 2. Validation & Crypto unit checks
+  assert.equal(MIN_RAZORPAY_AMOUNT_PAISE, 100);
+  assert.equal(CreateOrderRequestSchema.safeParse({ amount: 99, currency: 'INR' }).success, false);
+  assert.equal(CreateOrderRequestSchema.safeParse({ amount: 100, currency: 'INR' }).success, true);
+  assert.equal(VerifyPaymentRequestSchema.safeParse({ razorpay_order_id: 'ord_1' }).success, false);
+
+  const testSecret = 'unit_test_secret_value';
+  const expectedSig = computeRazorpaySignature('order_Unit123', 'pay_Unit456', testSecret);
+  assert.equal(
+    verifyRazorpayPaymentSignature({
+      orderId: 'order_Unit123',
+      paymentId: 'pay_Unit456',
+      signature: expectedSig,
+      keySecret: testSecret,
+    }),
+    true
+  );
+  assert.equal(
+    verifyRazorpayPaymentSignature({
+      orderId: 'order_Unit123',
+      paymentId: 'pay_Unit456',
+      signature: '0'.repeat(expectedSig.length),
+      keySecret: testSecret,
+    }),
+    false
+  );
+  assert.equal(classifyRazorpayError(new RazorpayConfigError('Missing keys', 401)).statusCode, 401);
+  assert.equal(classifyRazorpayError({ statusCode: 401, error: { description: 'Authentication failed' } }).statusCode, 401);
+  assert.equal(classifyRazorpayError({ statusCode: 502, error: { description: 'Gateway timeout' } }).statusCode, 500);
+
+  // 3. API Route checks: validation errors (<100 paise -> 400, missing fields -> 400)
+  const badAmountReq = new NextRequest('http://localhost:3000/api/create-order', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ amount: 50, currency: 'INR' }),
+  });
+  const badAmountRes = await createOrderPOST(badAmountReq);
+  assert.equal(badAmountRes.status, 400, 'Amount < 100 paise must return 400');
+
+  const missingVerifyReq = new NextRequest('http://localhost:3000/api/verify-payment', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ razorpay_order_id: 'order_only' }),
+  });
+  const missingVerifyRes = await verifyPaymentPOST(missingVerifyReq);
+  assert.equal(missingVerifyRes.status, 400, 'Missing verify fields must return 400');
+
+  // 4. Razorpay Live Order Creation (₹10 preserved flow) -> DB Provisioning -> Tampered HTTP 400 -> Verified Settlement
+  let createdOrderId: string | null = null;
+  try {
+    const schemaOk = await ensureMarrowNodeSchema();
+    assert.equal(schemaOk, true, 'ensureMarrowNodeSchema should cleanly provision payment_orders & webhook events');
+
+    const receipt = `mn_test10_${Date.now()}`.slice(0, 40);
+    const createReq = new NextRequest('http://localhost:3000/api/create-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: 1000, currency: 'INR', receipt, planId: 'custom', planName: 'MarrowNode Test Payment' }),
+    });
+    const createRes = await createOrderPOST(createReq);
+    assert.equal(createRes.status, 200, 'Live Razorpay ₹10 custom create-order should return 200');
+    const orderJson = await createRes.json();
+    assert.ok(typeof orderJson.order_id === 'string' && orderJson.order_id.startsWith('order_'));
+    assert.equal(orderJson.amount, 1000);
+    assert.equal(orderJson.currency, 'INR');
+    createdOrderId = orderJson.order_id;
+
+    // Unauthenticated Premium upgrade create-order must be rejected with 401
+    const unauthPremReq = new NextRequest('http://localhost:3000/api/create-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: PREMIUM_PRICE_PAISE, currency: 'INR', planId: 'premium', planName: 'Premium' }),
+    });
+    const unauthPremRes = await createOrderPOST(unauthPremReq);
+    assert.equal(unauthPremRes.status, 401, 'Unauthenticated Premium order creation must return 401');
+
+    // Tampered signature must return 400 and MUST NOT mark order as paid
+    const tamperedVerifyReq = new NextRequest('http://localhost:3000/api/verify-payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        razorpay_order_id: createdOrderId,
+        razorpay_payment_id: 'pay_test_fake_123',
+        razorpay_signature: 'invalid_signature_hex',
+      }),
+    });
+    const tamperedRes = await verifyPaymentPOST(tamperedVerifyReq);
+    assert.equal(tamperedRes.status, 400, 'Invalid signature must return 400');
+    const afterTamperRow = await prisma.paymentOrder.findUnique({ where: { orderId: createdOrderId! } });
+    assert.ok(afterTamperRow, 'Created order must exist in payment_orders table');
+    assert.notEqual(afterTamperRow.status, 'paid', 'Order must NOT be marked as paid on signature mismatch');
+
+    // Existing ₹10 custom payment settles cleanly with verified captured gateway proof and never unlocks Premium
+    const fakePaymentId = `pay_ten_${Date.now()}`;
+    const validSig = computeRazorpaySignature(
+      createdOrderId!,
+      fakePaymentId,
+      process.env.RAZORPAY_KEY_SECRET!
+    );
+    const verifiedCustom = await verifyAndFinalizeCheckoutPayment({
+      orderId: createdOrderId!,
+      paymentId: fakePaymentId,
+      signature: validSig,
+      fetchPayment: async (pid) => ({
+        id: pid,
+        order_id: createdOrderId!,
+        amount: 1000,
+        currency: 'INR',
+        status: 'captured',
+      }),
+    });
+    assert.equal(verifiedCustom.order.status, 'paid');
+    assert.equal(verifiedCustom.order.verificationStatus, 'verified');
+    assert.equal(verifiedCustom.premiumUnlocked, false, '₹10 test charge must NOT unlock Premium');
+  } finally {
+    if (createdOrderId) {
+      await prisma.paymentOrder.deleteMany({ where: { orderId: createdOrderId } }).catch(() => {});
+    }
+  }
+});
+
+// =========================================================================
+// 16. ONE-TIME ₹90 PREMIUM & 5-REPOSITORY UNLOCK SYSTEM (SCENARIOS 1–12)
+// =========================================================================
+test('Premium ₹90 One-Time Payment & 5-Repository Unlock: Access control, webhook idempotency, recovery & limits', async () => {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const envFile = path.join(repoRoot, '.env');
+  if (fs.existsSync(envFile)) {
+    for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+      const m = line.match(/^([A-Za-z0-9_]+)=(.*)$/);
+      if (m && !process.env[m[1]]) {
+        process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+      }
+    }
+  }
+
+  await ensureMarrowNodeSchema();
+  const suffix = crypto.randomBytes(4).toString('hex');
+  const testUserId = `pay_user_${suffix}`;
+  const otherUserId = `other_user_${suffix}`;
+  const webhookSecret = `whsec_test_${suffix}`;
+  const orderIdsToDelete: string[] = [];
+  const webhookEventKeysToDelete: string[] = [];
+
+  try {
+    // Seed Free user and second isolated user
+    await prisma.user.create({
+      data: {
+        id: testUserId,
+        supabaseUserId: `sb_pay_${suffix}`,
+        email: `pay_${suffix}@test.local`,
+        displayName: 'Free Developer',
+      },
+    });
+    await prisma.user.create({
+      data: {
+        id: otherUserId,
+        supabaseUserId: `sb_other_${suffix}`,
+        email: `other_${suffix}@test.local`,
+        displayName: 'Other User',
+      },
+    });
+
+    // Scenario 1 & 2: New Free user gets only 1 repository unlocked; repositories 2–5 stay locked
+    const initialSnapshot = await getUserRepositoryAccessSnapshot(testUserId);
+    assert.equal(initialSnapshot.entitlement.planType, 'FREE');
+    assert.equal(initialSnapshot.entitlement.isPremium, false);
+    assert.equal(initialSnapshot.entitlement.repositoryLimit, 1);
+    assert.equal(initialSnapshot.slots[0].isLocked, false, 'Repo 1 must be unlocked for Free user');
+    for (let i = 1; i < 5; i++) {
+      assert.equal(initialSnapshot.slots[i].isLocked, true, `Repo ${i + 1} must be locked for Free user`);
+    }
+
+    // Add Repository 1
+    await assertCanConnectRepository(testUserId, { githubOwner: 'acme', githubRepositoryName: 'repo-1' });
+    const proj1 = await prisma.project.create({
+      data: {
+        ownerId: testUserId,
+        name: 'repo-1',
+        githubOwner: 'acme',
+        githubRepositoryName: 'repo-1',
+        isActive: true,
+      },
+    });
+    await assertProjectUnlocked(testUserId, proj1.id);
+
+    // Trying to add Repository 2 on Free plan MUST be rejected with 403 UPGRADE_REQUIRED
+    await assert.rejects(
+      () => assertCanConnectRepository(testUserId, { githubOwner: 'acme', githubRepositoryName: 'repo-2' }),
+      (err: any) => err instanceof RepositoryLimitError && err.statusCode === 403 && err.code === 'UPGRADE_REQUIRED'
+    );
+
+    // Scenario 7 & 8: Pending / Failed ₹90 orders NEVER unlock Premium
+    const failedOrderId = `order_fail_${suffix}`;
+    const pendingOrderId = `order_pend_${suffix}`;
+    orderIdsToDelete.push(failedOrderId, pendingOrderId);
+
+    await prisma.paymentOrder.createMany({
+      data: [
+        {
+          userId: testUserId,
+          orderId: failedOrderId,
+          receipt: `rcpt_f_${suffix}`,
+          amount: PREMIUM_PRICE_PAISE,
+          currency: 'INR',
+          planId: 'premium',
+          planName: 'Premium',
+          paymentType: 'ONE_TIME',
+          status: 'created',
+        },
+        {
+          userId: testUserId,
+          orderId: pendingOrderId,
+          receipt: `rcpt_p_${suffix}`,
+          amount: PREMIUM_PRICE_PAISE,
+          currency: 'INR',
+          planId: 'premium',
+          planName: 'Premium',
+          paymentType: 'ONE_TIME',
+          status: 'created',
+        },
+      ],
+    });
+
+    // Pending payment must not unlock
+    const pendingSig = computeRazorpaySignature(
+      pendingOrderId,
+      `pay_pend_${suffix}`,
+      process.env.RAZORPAY_KEY_SECRET!
+    );
+    await assert.rejects(
+      () =>
+        verifyAndFinalizeCheckoutPayment({
+          orderId: pendingOrderId,
+          paymentId: `pay_pend_${suffix}`,
+          signature: pendingSig,
+          authenticatedUserId: testUserId,
+          fetchPayment: async (pid) => ({
+            id: pid,
+            order_id: pendingOrderId,
+            amount: PREMIUM_PRICE_PAISE,
+            currency: 'INR',
+            status: 'created',
+          }),
+        }),
+      (err: any) => err instanceof PaymentVerificationError && err.code === 'PAYMENT_PENDING'
+    );
+    let userRow = await prisma.user.findUnique({ where: { id: testUserId } });
+    assert.equal(userRow?.isPremium, false);
+    assert.equal(userRow?.repositoryLimit, 1);
+
+    // Failed webhook must not unlock
+    const failEventId = `evt_fail_${suffix}`;
+    webhookEventKeysToDelete.push(failEventId);
+    const failPayload = JSON.stringify({
+      event: 'payment.failed',
+      payload: {
+        payment: {
+          entity: {
+            id: `pay_fail_${suffix}`,
+            order_id: failedOrderId,
+            amount: PREMIUM_PRICE_PAISE,
+            currency: 'INR',
+            status: 'failed',
+            error_description: 'Card declined',
+          },
+        },
+      },
+    });
+    const failWhSig = crypto.createHmac('sha256', webhookSecret).update(failPayload).digest('hex');
+    assert.equal(verifyRazorpayWebhookSignature({ rawBody: failPayload, signatureHeader: failWhSig, webhookSecret }), true);
+
+    await processRazorpayWebhook({
+      rawBody: failPayload,
+      signatureHeader: failWhSig,
+      eventIdHeader: failEventId,
+      webhookSecret,
+    });
+    userRow = await prisma.user.findUnique({ where: { id: testUserId } });
+    assert.equal(userRow?.isPremium, false);
+    assert.equal(userRow?.repositoryLimit, 1);
+
+    // Scenario 8b: Another user MUST NOT hijack/verify someone else's order
+    const crossSig = computeRazorpaySignature(
+      pendingOrderId,
+      `pay_hijack_${suffix}`,
+      process.env.RAZORPAY_KEY_SECRET!
+    );
+    await assert.rejects(
+      () =>
+        verifyAndFinalizeCheckoutPayment({
+          orderId: pendingOrderId,
+          paymentId: `pay_hijack_${suffix}`,
+          signature: crossSig,
+          authenticatedUserId: otherUserId,
+          fetchPayment: async (pid) => ({
+            id: pid,
+            order_id: pendingOrderId,
+            amount: PREMIUM_PRICE_PAISE,
+            currency: 'INR',
+            status: 'captured',
+          }),
+        }),
+      (err: any) => err instanceof PaymentVerificationError && err.statusCode === 403
+    );
+
+    // Scenario 10: Successful payment where frontend callback failed -> recovered automatically by reconcilePendingPaymentsForUser
+    const recoveredPaymentId = `pay_rec_${suffix}`;
+    const reconcileResult = await reconcilePendingPaymentsForUser({
+      userId: testUserId,
+      orderId: pendingOrderId,
+      fetchOrderPayments: async (oid) => [
+        {
+          id: recoveredPaymentId,
+          order_id: oid,
+          amount: PREMIUM_PRICE_PAISE,
+          currency: 'INR',
+          status: 'captured',
+        },
+      ],
+    });
+    assert.equal(reconcileResult.recovered, true);
+    assert.equal(reconcileResult.entitlement.isPremium, true);
+    assert.equal(reconcileResult.entitlement.repositoryLimit, 5);
+    assert.equal(reconcileResult.slots.every((s) => !s.isLocked), true, 'All 5 slots must unlock immediately');
+
+    // Scenario 9: Duplicate captured webhook does NOT fail or grant duplicate entitlements
+    const capEventId = `evt_cap_${suffix}`;
+    webhookEventKeysToDelete.push(capEventId);
+    const capPayload = JSON.stringify({
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: recoveredPaymentId,
+            order_id: pendingOrderId,
+            amount: PREMIUM_PRICE_PAISE,
+            currency: 'INR',
+            status: 'captured',
+          },
+        },
+      },
+    });
+    const capWhSig = crypto.createHmac('sha256', webhookSecret).update(capPayload).digest('hex');
+
+    const wh1 = await processRazorpayWebhook({
+      rawBody: capPayload,
+      signatureHeader: capWhSig,
+      eventIdHeader: capEventId,
+      webhookSecret,
+    });
+    assert.equal(wh1.ok, true);
+
+    const whDup = await processRazorpayWebhook({
+      rawBody: capPayload,
+      signatureHeader: capWhSig,
+      eventIdHeader: capEventId,
+      webhookSecret,
+    });
+    assert.equal(whDup.ok, true);
+    assert.equal(whDup.duplicate, true, 'Duplicate webhook must be safely deduplicated');
+
+    // Scenario 4, 5 & 6: Refresh + Relogin simulation keeps Premium access permanently
+    const afterLoginRefresh = await prisma.user.upsert({
+      where: { supabaseUserId: `sb_pay_${suffix}` },
+      update: { displayName: 'Free Developer Re-logged' },
+      create: {
+        supabaseUserId: `sb_pay_${suffix}`,
+        email: `pay_${suffix}@test.local`,
+      },
+    });
+    assert.equal(afterLoginRefresh.isPremium, true);
+    assert.equal(afterLoginRefresh.repositoryLimit, 5);
+    assert.ok(afterLoginRefresh.premiumPurchasedAt);
+
+    // Connect repositories 2, 3, 4, and 5 seamlessly after Premium unlock
+    for (const num of [2, 3, 4, 5]) {
+      await assertCanConnectRepository(testUserId, {
+        githubOwner: 'acme',
+        githubRepositoryName: `repo-${num}`,
+      });
+      await prisma.project.create({
+        data: {
+          ownerId: testUserId,
+          name: `repo-${num}`,
+          githubOwner: 'acme',
+          githubRepositoryName: `repo-${num}`,
+        },
+      });
+    }
+
+    // Scenario 11: Adding a 6th repository on Premium MUST be rejected with 403 REPOSITORY_LIMIT_REACHED
+    await assert.rejects(
+      () => assertCanConnectRepository(testUserId, { githubOwner: 'acme', githubRepositoryName: 'repo-6' }),
+      (err: any) =>
+        err instanceof RepositoryLimitError &&
+        err.statusCode === 403 &&
+        err.code === 'REPOSITORY_LIMIT_REACHED'
+    );
+
+    const fullSnapshot = await getUserRepositoryAccessSnapshot(testUserId);
+    assert.equal(fullSnapshot.entitlement.isPremium, true);
+    assert.equal(fullSnapshot.entitlement.connectedCount, 5);
+    assert.equal(fullSnapshot.entitlement.remainingSlots, 0);
+  } finally {
+    await prisma.paymentWebhookEvent.deleteMany({ where: { eventKey: { in: webhookEventKeysToDelete } } }).catch(() => {});
+    await prisma.paymentOrder.deleteMany({ where: { orderId: { in: orderIdsToDelete } } }).catch(() => {});
+    await prisma.project.deleteMany({ where: { ownerId: { in: [testUserId, otherUserId] } } }).catch(() => {});
+    await prisma.user.deleteMany({ where: { id: { in: [testUserId, otherUserId] } } }).catch(() => {});
+  }
 });
 

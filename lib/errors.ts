@@ -1,4 +1,5 @@
 import { AuthError } from '@/lib/auth';
+import { RepositoryLimitError } from '@/lib/payments/entitlements';
 
 export type SafeErrorCategory =
   | 'AUTHENTICATION_ERROR'
@@ -32,6 +33,13 @@ export function getSafeErrorResponse(
       message: error.message,
       statusCode: error.statusCode,
       category: 'AUTHENTICATION_ERROR',
+    };
+  }
+  if (error instanceof RepositoryLimitError || (error as any)?.name === 'RepositoryLimitError') {
+    return {
+      message: (error as Error).message,
+      statusCode: (error as any)?.statusCode || 403,
+      category: 'PERMISSION_ERROR',
     };
   }
 

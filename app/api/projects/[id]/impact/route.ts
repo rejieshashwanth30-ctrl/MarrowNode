@@ -5,6 +5,7 @@ import { DependencyGraphEngine, DependencyEdge } from '@/lib/analysis/graph-engi
 import { registerCacheInvalidationListener } from '@/lib/services/project-context';
 import { telemetry } from '@/lib/observability/timing';
 import { getSafeErrorResponse } from '@/lib/errors';
+import { assertProjectUnlocked } from '@/lib/payments/entitlements';
 
 // In-memory cache for instantiated graph engines strictly scoped by userId:projectId:analysisId
 const engineCache = new Map<string, DependencyGraphEngine>();
@@ -46,6 +47,8 @@ export async function GET(
     if (!projectId) {
       return NextResponse.json({ error: 'Project ID is required' }, { status: 400 });
     }
+
+    await assertProjectUnlocked(profile.id, projectId);
 
     const searchParams = request.nextUrl.searchParams;
     const target = searchParams.get('target') || 'app';

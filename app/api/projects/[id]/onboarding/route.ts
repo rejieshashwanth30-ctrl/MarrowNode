@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { AuthError, requireAuth } from '@/lib/auth';
+import { AuthError, requireAuth, getOrCreateCurrentProfile } from '@/lib/auth';
 import { getDeveloperOnboarding } from '@/lib/services/onboarding';
+import { RepositoryLimitError, assertProjectUnlocked } from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,12 +14,20 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    await requireAuth();
+    const supabaseUser = await requireAuth();
+    const profile = await getOrCreateCurrentProfile(supabaseUser);
+    await assertProjectUnlocked(profile.id, params.id);
     const forceFresh = request.nextUrl.searchParams.get('fresh') === 'true';
     const onboarding = await getDeveloperOnboarding(params.id, { forceFresh });
 
     return NextResponse.json({ onboarding });
   } catch (error: any) {
+    if (error instanceof RepositoryLimitError || error?.name === 'RepositoryLimitError') {
+      return NextResponse.json(
+        { error: error.message, code: error.code, upgradeRequired: error.upgradeRequired },
+        { status: error.statusCode || 403 }
+      );
+    }
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
     }

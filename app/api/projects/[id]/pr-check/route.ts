@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { AuthError, requireAuth } from '@/lib/auth';
+import { AuthError, requireAuth, getOrCreateCurrentProfile } from '@/lib/auth';
 import { GitHubApiError } from '@/lib/github/client';
 import { runPullRequestCheckForUser } from '@/lib/services/pr-check';
+import { RepositoryLimitError, assertProjectUnlocked } from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,9 @@ export async function POST(
   { params }: { params: { id: string } }
 ) {
   try {
-    await requireAuth();
+    const supabaseUser = await requireAuth();
+    const profile = await getOrCreateCurrentProfile(supabaseUser);
+    await assertProjectUnlocked(profile.id, params.id);
     const body = await request.json().catch(() => ({}));
     const prNumber = Number(body.prNumber);
     const forceRerun = Boolean(body.forceRerun);
@@ -39,6 +42,12 @@ export async function POST(
       report: result.report,
     });
   } catch (error: any) {
+    if (error instanceof RepositoryLimitError || error?.name === 'RepositoryLimitError') {
+      return NextResponse.json(
+        { error: error.message, code: error.code, upgradeRequired: error.upgradeRequired },
+        { status: error.statusCode || 403 }
+      );
+    }
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
     }

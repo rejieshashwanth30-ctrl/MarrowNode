@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth, getOrCreateCurrentProfile } from '@/lib/auth';
 import { getProjectWorkstationContext } from '@/lib/services/project-context';
 import { getSafeErrorResponse } from '@/lib/errors';
+import { assertProjectUnlocked } from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,9 +15,11 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
-    await requireAuth();
+    const supabaseUser = await requireAuth();
+    const profile = await getOrCreateCurrentProfile(supabaseUser);
+    await assertProjectUnlocked(profile.id, params.id);
     const forceFresh = request.nextUrl.searchParams.get('fresh') === 'true';
-    const context = await getProjectWorkstationContext(params.id, { forceFresh });
+    const context = await getProjectWorkstationContext(params.id, { forceFresh, profile });
 
     return NextResponse.json({
       success: true,

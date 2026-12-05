@@ -23,6 +23,7 @@ import {
   Compass,
   GitPullRequest,
   Plug,
+  Lock,
 } from 'lucide-react';
 
 interface MobileNavigationProps {
@@ -31,8 +32,9 @@ interface MobileNavigationProps {
   isOpen: boolean;
   onClose: () => void;
   project?: { id: string; name: string; githubOwner?: string | null } | null;
-  projects?: Array<{ id: string; name: string; githubOwner?: string | null }>;
+  projects?: Array<{ id: string; name: string; githubOwner?: string | null; isLocked?: boolean }>;
   onSelectProject?: (projectId: string) => void;
+  onUpgradeClick?: () => void;
   user: {
     displayName?: string | null;
     email?: string | null;
@@ -52,6 +54,7 @@ export function MobileNavigation({
   project,
   projects = [],
   onSelectProject,
+  onUpgradeClick,
   user,
 }: MobileNavigationProps) {
   const router = useRouter();
@@ -159,16 +162,23 @@ export function MobileNavigation({
                     <div className="space-y-1 max-h-36 overflow-y-auto">
                       {projects.map((p) => {
                         const isCur = p.id === project?.id;
+                        const locked = Boolean(p.isLocked);
                         return (
                           <button
                             key={p.id}
                             type="button"
                             onClick={() => {
-                              onSelectProject(p.id);
                               onClose();
+                              if (locked && onUpgradeClick) {
+                                onUpgradeClick();
+                              } else {
+                                onSelectProject(p.id);
+                              }
                             }}
                             className={`w-full text-left px-2.5 py-1.5 rounded text-xs flex items-center justify-between gap-2 ${
-                              isCur
+                              locked
+                                ? 'text-text-muted opacity-85'
+                                : isCur
                                 ? 'bg-forest/15 text-forest dark:text-[#9AC6A7] font-semibold'
                                 : 'text-text-secondary hover:bg-surface-muted dark:text-[#C6CDC7]'
                             }`}
@@ -176,7 +186,11 @@ export function MobileNavigation({
                             <span className="truncate">
                               {p.githubOwner ? `${p.githubOwner}/${p.name}` : p.name}
                             </span>
-                            {isCur && <span className="text-[10px] shrink-0">Active</span>}
+                            {locked ? (
+                              <Lock className="w-3 h-3 text-copper shrink-0" />
+                            ) : isCur ? (
+                              <span className="text-[10px] shrink-0">Active</span>
+                            ) : null}
                           </button>
                         );
                       })}

@@ -4,6 +4,11 @@ import { prisma } from '@/lib/prisma';
 import { getGitHubTokenForCurrentUser, fetchRepositoryDetails, GitHubApiError } from '@/lib/github/client';
 import { upsertRepository } from '@/lib/services/repositories';
 import { ensureMarrowNodeSchema } from '@/lib/db/init';
+import {
+  RepositoryLimitError,
+  assertCanConnectRepository,
+  getUserRepositoryAccessSnapshot,
+} from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,8 +53,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 3b. Enforce repository quota BEFORE creating/connecting a new repository
+    await assertCanConnectRepository(profile.id, {
+      githubOwner: owner,
+      githubRepositoryName: name,
+    });
+
     // 4. Server-Side Authorization: Verify caller has real access to this repository on GitHub (strictly scoped per user)
     const repoDetails = await fetchRepositoryDetails(token, owner, name, profile.id);
+
+    // Re-check canonical GitHub owner/name/ID returned by GitHub API to prevent alias/rename bypasses
+    await assertCanConnectRepository(profile.id, {
+      githubOwner: repoDetails.owner.login,
+      githubRepositoryName: repoDetails.name,
+      githubRepositoryId: String(repoDetails.id),
+    });
 
     // 5. Deactivate other projects for this user to guarantee single active project context
     await prisma.project.updateMany({
@@ -113,6 +131,8 @@ export async function POST(request: NextRequest) {
       isFork: repoDetails.fork,
     });
 
+    const accessSnapshot = await getUserRepositoryAccessSnapshot(profile.id);
+
     console.log(
       `[MarrowNode Repository Connect] Connected repo ${repoDetails.full_name} for user ${profile.id} in project ${project.id}`
     );
@@ -129,8 +149,22 @@ export async function POST(request: NextRequest) {
         analysisStatus: project.analysisStatus,
       },
       repository,
+      entitlement: accessSnapshot.entitlement,
+      slots: accessSnapshot.slots,
     });
   } catch (error: any) {
+    if (error instanceof RepositoryLimitError || error?.name === 'RepositoryLimitError') {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code || 'UPGRADE_REQUIRED',
+          upgradeRequired: Boolean(error.upgradeRequired),
+          entitlement: error.entitlement,
+        },
+        { status: error.statusCode || 403 }
+      );
+    }
+
     if (error instanceof AuthError || error?.name === 'AuthError') {
       return NextResponse.json(
         {

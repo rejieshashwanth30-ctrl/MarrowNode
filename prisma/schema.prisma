@@ -31,17 +31,24 @@ enum AnalysisStatus {
 // Anchored by supabaseUserId to the authenticated Supabase user
 // -------------------------------------------------------------
 model User {
-  id               String            @id @default(cuid())
-  supabaseUserId   String            @unique
-  email            String            @unique
-  displayName      String?
-  avatarUrl        String?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  id                 String            @id @default(cuid())
+  supabaseUserId     String            @unique
+  email              String            @unique
+  displayName        String?
+  avatarUrl          String?
+  planType           String            @default("FREE")
+  isPremium          Boolean           @default(false)
+  repositoryLimit    Int               @default(1)
+  premiumPurchasedAt DateTime?
+  premiumOrderId     String?
+  premiumPaymentId   String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 
   githubConnection GitHubConnection?
   projects         Project[]
   mcpTokens        McpToken[]
+  paymentOrders    PaymentOrder[]
 
   @@map("users")
   @@schema("marrownode")
@@ -362,5 +369,58 @@ model McpToken {
   @@index([userId])
   @@index([userId, revokedAt])
   @@map("mcp_tokens")
+  @@schema("marrownode")
+}
+
+// -------------------------------------------------------------
+// RAZORPAY CHECKOUT ORDERS & VERIFIED PAYMENTS
+// Tracks Razorpay orders created on server and HMAC-verified payments
+// -------------------------------------------------------------
+model PaymentOrder {
+  id                 String    @id @default(cuid())
+  userId             String?
+  user               User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  orderId            String    @unique
+  receipt            String
+  amount             Int
+  currency           String    @default("INR")
+  planId             String?
+  planName           String?
+  paymentType        String    @default("ONE_TIME")
+  status             String    @default("created") // created | pending | paid | failed
+  verificationStatus String    @default("pending") // pending | verified | failed
+  entitlementGranted Boolean   @default(false)
+  razorpayPaymentId  String?   @unique
+  razorpaySignature  String?
+  webhookEventId     String?
+  failureReason      String?
+  paidAt             DateTime?
+  verifiedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("payment_orders")
+  @@schema("marrownode")
+}
+
+// -------------------------------------------------------------
+// RAZORPAY WEBHOOK DELIVERY IDEMPOTENCY LOG
+// Prevents duplicate webhook retries from re-processing events
+// -------------------------------------------------------------
+model PaymentWebhookEvent {
+  id          String   @id @default(cuid())
+  eventKey    String   @unique
+  eventType   String
+  orderId     String?
+  paymentId   String?
+  status      String   @default("processed")
+  payloadJson Json?
+  processedAt DateTime @default(now())
+
+  @@index([orderId])
+  @@index([paymentId])
+  @@map("payment_webhook_events")
   @@schema("marrownode")
 }

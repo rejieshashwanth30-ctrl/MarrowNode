@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { createClient } from '@/utils/supabase/client';
 import { getAppOrigin } from '@/lib/origin';
+import type { EntitlementSummary } from '@/lib/payments/entitlements';
 import {
   Github,
   Search,
@@ -21,6 +22,8 @@ import {
   ExternalLink,
   GitBranch,
   Code2,
+  Sparkles,
+  Crown,
 } from 'lucide-react';
 
 export interface RepositoryItem {
@@ -39,10 +42,14 @@ export interface RepositoryItem {
   forksCount: number;
   updatedAt: string;
   pushedAt: string;
+  alreadyConnected?: boolean;
+  slotNumber?: number | null;
+  isLockedForConnect?: boolean;
 }
 
 interface RepositorySelectorProps {
   onRepositoryConnected?: (project: any, repository: any) => void;
+  onUpgradeClick?: () => void;
   onCancel?: () => void;
   className?: string;
 }
@@ -53,6 +60,7 @@ interface ClientRepoCache {
   repositories: RepositoryItem[];
   hasMore: boolean;
   githubUsername?: string;
+  entitlement?: EntitlementSummary | null;
   timestamp: number;
 }
 const repoCache = new Map<string, ClientRepoCache>();
@@ -60,10 +68,12 @@ const CLIENT_REPO_TTL_MS = 60 * 1000;
 
 export function RepositorySelector({
   onRepositoryConnected,
+  onUpgradeClick,
   onCancel,
   className = '',
 }: RepositorySelectorProps) {
   const [repositories, setRepositories] = useState<RepositoryItem[]>([]);
+  const [entitlement, setEntitlement] = useState<EntitlementSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +92,7 @@ export function RepositorySelector({
   const [selectedRepo, setSelectedRepo] = useState<RepositoryItem | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
+  const [connectUpgradeRequired, setConnectUpgradeRequired] = useState(false);
 
   // Safe reconnect handler via Supabase OAuth with prompt=consent
   const handleReconnectGitHub = useCallback(async () => {
@@ -120,6 +131,7 @@ export function RepositorySelector({
           setRepositories(cached.repositories);
           setHasMore(cached.hasMore);
           if (cached.githubUsername) setGithubUsername(cached.githubUsername);
+          if (cached.entitlement) setEntitlement(cached.entitlement);
           setPage(targetPage);
           setLoading(false);
           return;
@@ -169,6 +181,10 @@ export function RepositorySelector({
           setGithubUsername(data.githubUsername);
         }
 
+        if (data.entitlement) {
+          setEntitlement(data.entitlement);
+        }
+
         if (append) {
           setRepositories((prev) => [...prev, ...(data.repositories || [])]);
         } else {
@@ -177,6 +193,7 @@ export function RepositorySelector({
             repositories: data.repositories || [],
             hasMore: Boolean(data.hasMore),
             githubUsername: data.githubUsername,
+            entitlement: data.entitlement || null,
             timestamp: Date.now(),
           });
         }
@@ -210,6 +227,7 @@ export function RepositorySelector({
 
     setIsConnecting(true);
     setConnectError(null);
+    setConnectUpgradeRequired(false);
 
     try {
       const res = await fetch('/api/github/repositories/connect', {
@@ -224,10 +242,15 @@ export function RepositorySelector({
       const data = await res.json();
 
       if (!res.ok) {
+        if (data.entitlement) setEntitlement(data.entitlement);
+        setConnectUpgradeRequired(Boolean(data.upgradeRequired));
         setConnectError(data.error || 'Failed to connect repository.');
         setIsConnecting(false);
         return;
       }
+
+      repoCache.clear();
+      if (data.entitlement) setEntitlement(data.entitlement);
 
       if (onRepositoryConnected) {
         onRepositoryConnected(data.project, data.repository);
@@ -286,6 +309,54 @@ export function RepositorySelector({
       </CardHeader>
 
       <CardContent className="p-4 sm:p-6 space-y-4 font-sans">
+        {/* Repository Access Quota Banner */}
+        {entitlement && (
+          <div
+            className={`p-3 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs ${
+              entitlement.isPremium
+                ? 'bg-forest/5 border-forest/30 dark:bg-[#14251B]'
+                : entitlement.remainingSlots <= 0
+                ? 'bg-copper/5 border-copper/35 dark:bg-copper/10'
+                : 'bg-surface-subtle border-border dark:bg-[#18201B] dark:border-border-dark'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {entitlement.isPremium ? (
+                <Crown className="w-4 h-4 text-forest dark:text-[#86EFAC] shrink-0" />
+              ) : (
+                <Lock className="w-4 h-4 text-copper shrink-0" />
+              )}
+              <span className="text-text-primary dark:text-white">
+                {entitlement.isPremium ? (
+                  <>
+                    <strong>Premium Active:</strong> {entitlement.connectedCount}/5 repositories connected
+                  </>
+                ) : entitlement.remainingSlots <= 0 ? (
+                  <>
+                    <strong>Free Plan ({entitlement.connectedCount}/1 repo used):</strong> Repositories 2–5 are locked. Upgrade for ₹90 (one-time) to unlock 5 repositories.
+                  </>
+                ) : (
+                  <>
+                    <strong>Free Plan ({entitlement.connectedCount}/1 repo access):</strong> Connect 1 repository free, or upgrade for ₹90 to unlock 5.
+                  </>
+                )}
+              </span>
+            </div>
+            {!entitlement.isPremium && onUpgradeClick && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={onUpgradeClick}
+                className="text-xs gap-1.5 shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Upgrade to Premium — ₹90</span>
+              </Button>
+            )}
+          </div>
+        )}
+
         {/* Step 1: Repository Detail Preview (if a repo is selected) */}
         {selectedRepo && (
           <div className="p-4 rounded bg-forest/5 border border-forest/20 dark:bg-forest/10 space-y-3 animate-in fade-in-50 duration-150">
@@ -357,25 +428,57 @@ export function RepositorySelector({
               </a>
             </div>
 
-            {connectError && (
-              <div className="p-2.5 rounded bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{connectError}</span>
+            {(connectError || selectedRepo.isLockedForConnect) && (
+              <div className="p-3 rounded bg-copper/10 border border-copper/30 text-copper dark:text-[#FDBA74] text-xs space-y-2">
+                <div className="flex items-center gap-2">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>
+                    {connectError ||
+                      'Your Free plan limit (1/1 repository) is reached. Upgrade to Premium (₹90 one-time) to unlock up to 5 repositories.'}
+                  </span>
+                </div>
+                {(connectUpgradeRequired || selectedRepo.isLockedForConnect) && onUpgradeClick && (
+                  <div>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={onUpgradeClick}
+                      className="text-xs gap-1.5"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Upgrade to Premium — ₹90</span>
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
 
             {/* Confirm Connect Button */}
             <div className="pt-2 flex items-center justify-end gap-3">
-              <Button
-                variant="primary"
-                size="md"
-                onClick={handleConnectRepository}
-                loading={isConnecting}
-                className="font-sans font-medium text-xs h-9 px-4"
-              >
-                <span>{isConnecting ? 'Connecting repository…' : 'Add to MarrowNode'}</span>
-                <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
-              </Button>
+              {selectedRepo.isLockedForConnect && onUpgradeClick ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  onClick={onUpgradeClick}
+                  className="font-sans font-medium text-xs h-9 px-4 gap-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Upgrade to Premium to Unlock (₹90)</span>
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={handleConnectRepository}
+                  loading={isConnecting}
+                  className="font-sans font-medium text-xs h-9 px-4"
+                >
+                  <span>{isConnecting ? 'Connecting repository…' : 'Add to MarrowNode'}</span>
+                  <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                </Button>
+              )}
             </div>
           </div>
         )}
@@ -523,6 +626,18 @@ export function RepositorySelector({
                             <GitFork className="w-2.5 h-2.5" /> Fork
                           </Badge>
                         )}
+
+                        {repo.alreadyConnected && !repo.isLockedForConnect && (
+                          <Badge variant="success" size="sm" className="text-[10px] py-0 px-1.5 gap-0.5">
+                            <CheckCircle2 className="w-2.5 h-2.5" /> Connected (Repo {repo.slotNumber})
+                          </Badge>
+                        )}
+
+                        {repo.isLockedForConnect && (
+                          <Badge variant="copper" size="sm" className="text-[10px] py-0 px-1.5 gap-1">
+                            <Lock className="w-2.5 h-2.5" /> Locked · Upgrade
+                          </Badge>
+                        )}
                       </div>
 
                       {repo.description && (
@@ -554,11 +669,21 @@ export function RepositorySelector({
                     </div>
 
                     <Button
-                      variant="secondary"
+                      variant={repo.isLockedForConnect ? 'outline' : 'secondary'}
                       size="sm"
-                      className="text-xs font-sans font-medium shrink-0 group-hover:bg-forest group-hover:text-white transition-colors"
+                      className={`text-xs font-sans font-medium shrink-0 transition-colors ${
+                        repo.isLockedForConnect
+                          ? 'text-copper border-copper/40'
+                          : 'group-hover:bg-forest group-hover:text-white'
+                      }`}
                     >
-                      <span>Select</span>
+                      {repo.isLockedForConnect ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Lock className="w-3 h-3" /> Locked
+                        </span>
+                      ) : (
+                        <span>{repo.alreadyConnected ? 'Open' : 'Select'}</span>
+                      )}
                     </Button>
                   </div>
                 ))}

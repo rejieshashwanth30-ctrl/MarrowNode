@@ -3,6 +3,11 @@ import { requireAuth, getOrCreateCurrentProfile, AuthError } from '@/lib/auth';
 import type { AnalysisStatus } from '@prisma/client';
 import { telemetry } from '@/lib/observability/timing';
 import { invalidateProjectContextCache } from '@/lib/services/project-context';
+import {
+  assertCanConnectRepository,
+  assertProjectUnlocked,
+  getUserRepositoryAccessSnapshot,
+} from '@/lib/payments/entitlements';
 
 export interface CreateProjectInput {
   name: string;
@@ -24,22 +29,34 @@ export interface CreateProjectInput {
 export async function listUserProjects() {
   const profile = await getOrCreateCurrentProfile();
 
-  return prisma.project.findMany({
-    where: { ownerId: profile.id },
-    include: {
-      repository: true,
-      analyses: {
-        orderBy: { createdAt: 'desc' },
-        take: 1,
-      },
-      _count: {
-        select: {
-          evidences: true,
-          analyses: true,
+  const [projects, snapshot] = await Promise.all([
+    prisma.project.findMany({
+      where: { ownerId: profile.id },
+      include: {
+        repository: true,
+        analyses: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+        _count: {
+          select: {
+            evidences: true,
+            analyses: true,
+          },
         },
       },
-    },
-    orderBy: [{ isActive: 'desc' }, { updatedAt: 'desc' }],
+      orderBy: [{ isActive: 'desc' }, { updatedAt: 'desc' }],
+    }),
+    getUserRepositoryAccessSnapshot(profile.id),
+  ]);
+
+  return projects.map((proj) => {
+    const slot = snapshot.projectSlotMap.get(proj.id);
+    return {
+      ...proj,
+      slotNumber: slot?.slotNumber ?? 1,
+      isLocked: slot?.isLocked ?? false,
+    };
   });
 }
 
@@ -50,11 +67,19 @@ export async function listUserProjects() {
 export async function getActiveUserProject() {
   const profile = await getOrCreateCurrentProfile();
 
-  // 1. Look for explicit isActive: true project
+  const snapshot = await getUserRepositoryAccessSnapshot(profile.id);
+  const unlockedIds = new Set(
+    Array.from(snapshot.projectSlotMap.entries())
+      .filter(([, slot]) => !slot.isLocked)
+      .map(([id]) => id)
+  );
+
+  // 1. Look for explicit isActive: true unlocked project
   let project = await prisma.project.findFirst({
     where: {
       ownerId: profile.id,
       isActive: true,
+      ...(unlockedIds.size > 0 ? { id: { in: Array.from(unlockedIds) } } : {}),
     },
     include: {
       repository: true,
@@ -72,10 +97,13 @@ export async function getActiveUserProject() {
     orderBy: { updatedAt: 'desc' },
   });
 
-  // 2. If no project is marked active, fall back to most recently updated and set active
-  if (!project) {
+  // 2. If no unlocked project is marked active, fall back to first unlocked project (Repository 1)
+  if (!project && unlockedIds.size > 0) {
     project = await prisma.project.findFirst({
-      where: { ownerId: profile.id },
+      where: {
+        ownerId: profile.id,
+        id: { in: Array.from(unlockedIds) },
+      },
       include: {
         repository: true,
         analyses: {
@@ -89,16 +117,20 @@ export async function getActiveUserProject() {
           },
         },
       },
-      orderBy: { updatedAt: 'desc' },
+      orderBy: [{ createdAt: 'asc' }, { updatedAt: 'desc' }],
     });
 
     if (project) {
-      await prisma.project
-        .update({
+      await prisma.$transaction([
+        prisma.project.updateMany({
+          where: { ownerId: profile.id, isActive: true },
+          data: { isActive: false },
+        }),
+        prisma.project.update({
           where: { id: project.id },
           data: { isActive: true },
-        })
-        .catch(() => {});
+        }),
+      ]).catch(() => {});
     }
   }
 
@@ -119,6 +151,9 @@ export async function setActiveUserProject(projectId: string) {
   if (!existing) {
     throw new AuthError('Project not found or unauthorized', 404);
   }
+
+  // Enforce plan slot lock before switching to a repository slot
+  await assertProjectUnlocked(profile.id, projectId);
 
   // Transaction: Deactivate others, activate target
   await prisma.$transaction([
@@ -141,7 +176,10 @@ export async function setActiveUserProject(projectId: string) {
  * Get a specific project by ID with STRICT ownership validation.
  * Throws 404/403 if project does not belong to the user.
  */
-export async function getUserProject(projectId: string) {
+export async function getUserProject(
+  projectId: string,
+  options?: { skipPlanLockCheck?: boolean }
+) {
   const profile = await getOrCreateCurrentProfile();
 
   const project = await prisma.project.findFirst({
@@ -166,15 +204,25 @@ export async function getUserProject(projectId: string) {
     throw new AuthError('Project not found or access denied', 404);
   }
 
+  if (!options?.skipPlanLockCheck) {
+    await assertProjectUnlocked(profile.id, projectId);
+  }
+
   return project;
 }
 
 /**
  * Create a new project strictly bound to the authenticated user's profile.
- * Automatically marks this project as active.
+ * Enforces repository limit (1 on Free, 5 on Premium) and marks this project as active.
  */
 export async function createProject(input: CreateProjectInput) {
   const profile = await getOrCreateCurrentProfile();
+
+  await assertCanConnectRepository(profile.id, {
+    githubOwner: input.githubOwner,
+    githubRepositoryName: input.githubRepositoryName,
+    githubRepositoryId: input.githubRepositoryId,
+  });
 
   // Deactivate existing projects
   await prisma.project

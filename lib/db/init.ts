@@ -8,6 +8,71 @@ let isInitialized = false;
 let initPromise: Promise<boolean> | null = null;
 
 /**
+ * Splits a multi-statement PostgreSQL DDL script into single top-level statements
+ * while preserving semicolons inside $$...$$ dollar-quoted blocks, single quotes, and comments.
+ * Required because Prisma $executeRawUnsafe uses extended query prepared statements (1 statement per call).
+ */
+function splitPostgreSqlStatements(sql: string): string[] {
+  const statements: string[] = [];
+  let current = '';
+  let inSingleQuote = false;
+  let inDollarBlock = false;
+  let inLineComment = false;
+
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+
+    if (inLineComment) {
+      current += ch;
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+
+    if (!inSingleQuote && !inDollarBlock && ch === '-' && next === '-') {
+      inLineComment = true;
+      current += ch;
+      continue;
+    }
+
+    if (!inSingleQuote && ch === '$' && next === '$') {
+      inDollarBlock = !inDollarBlock;
+      current += '$$';
+      i++;
+      continue;
+    }
+
+    if (!inDollarBlock && ch === "'") {
+      current += ch;
+      if (inSingleQuote && next === "'") {
+        current += next;
+        i++;
+      } else {
+        inSingleQuote = !inSingleQuote;
+      }
+      continue;
+    }
+
+    if (!inSingleQuote && !inDollarBlock && ch === ';') {
+      const trimmed = current.trim();
+      if (trimmed) {
+        statements.push(trimmed);
+      }
+      current = '';
+      continue;
+    }
+
+    current += ch;
+  }
+
+  const tail = current.trim();
+  if (tail) {
+    statements.push(tail);
+  }
+  return statements;
+}
+
+/**
  * Ensures the 'marrownode' PostgreSQL schema and all required tables exist.
  * Idempotent, safe, and runs on cold start so that ANY Neon database connected
  * to MarrowNode (in production or local) automatically has the required schema.
@@ -35,6 +100,14 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
           ON t3.table_schema = c.table_schema AND t3.table_name = 'project_commits'
         INNER JOIN information_schema.tables t4
           ON t4.table_schema = c.table_schema AND t4.table_name = 'mcp_tokens'
+        INNER JOIN information_schema.tables t5
+          ON t5.table_schema = c.table_schema AND t5.table_name = 'payment_orders'
+        INNER JOIN information_schema.tables t6
+          ON t6.table_schema = c.table_schema AND t6.table_name = 'payment_webhook_events'
+        INNER JOIN information_schema.columns c2
+          ON c2.table_schema = c.table_schema AND c2.table_name = 'users' AND c2.column_name = 'isPremium'
+        INNER JOIN information_schema.columns c3
+          ON c3.table_schema = c.table_schema AND c3.table_name = 'payment_orders' AND c3.column_name = 'entitlementGranted'
         WHERE c.table_schema = 'marrownode' 
           AND c.table_name = 'analyses' 
           AND c.column_name = 'totalBatches'
@@ -49,8 +122,8 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
 
       console.log('[MarrowNode DB Init] marrownode schema, tables, or modernized columns missing. Provisioning now...');
 
-      // 2. Execute idempotent schema DDL
-      await prisma.$executeRawUnsafe(`
+      // 2. Execute idempotent schema DDL one statement at a time (PostgreSQL prepared statements disallow multi-command strings)
+      const ddlSql = `
         -- Create Schema
         CREATE SCHEMA IF NOT EXISTS "marrownode";
 
@@ -253,6 +326,9 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
               ADD CONSTRAINT "pull_request_checks_repositoryId_fkey"
               FOREIGN KEY ("repositoryId") REFERENCES "marrownode"."repositories"("id") ON DELETE CASCADE ON UPDATE CASCADE;
           END IF;
+        END
+        $$;
+
         DO $$
         BEGIN
           IF NOT EXISTS (
@@ -383,7 +459,75 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
           ON "marrownode"."mcp_tokens"("userId");
         CREATE INDEX IF NOT EXISTS "mcp_tokens_userId_revokedAt_idx"
           ON "marrownode"."mcp_tokens"("userId", "revokedAt");
-      `);
+
+        CREATE TABLE IF NOT EXISTS "marrownode"."payment_orders" (
+          "id" TEXT NOT NULL,
+          "userId" TEXT,
+          "orderId" TEXT NOT NULL,
+          "receipt" TEXT NOT NULL,
+          "amount" INTEGER NOT NULL,
+          "currency" TEXT NOT NULL DEFAULT 'INR',
+          "planId" TEXT,
+          "planName" TEXT,
+          "status" TEXT NOT NULL DEFAULT 'created',
+          "razorpayPaymentId" TEXT,
+          "razorpaySignature" TEXT,
+          "failureReason" TEXT,
+          "paidAt" TIMESTAMP(3),
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "payment_orders_pkey" PRIMARY KEY ("id"),
+          CONSTRAINT "payment_orders_userId_fkey" FOREIGN KEY ("userId") REFERENCES "marrownode"."users"("id") ON DELETE SET NULL ON UPDATE CASCADE
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS "payment_orders_orderId_key"
+          ON "marrownode"."payment_orders"("orderId");
+        CREATE INDEX IF NOT EXISTS "payment_orders_userId_createdAt_idx"
+          ON "marrownode"."payment_orders"("userId", "createdAt");
+        CREATE INDEX IF NOT EXISTS "payment_orders_status_createdAt_idx"
+          ON "marrownode"."payment_orders"("status", "createdAt");
+
+        -- User Plan & Lifetime Repository Entitlement Columns
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "planType" TEXT NOT NULL DEFAULT 'FREE';
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "isPremium" BOOLEAN NOT NULL DEFAULT false;
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "repositoryLimit" INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "premiumPurchasedAt" TIMESTAMP(3);
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "premiumOrderId" TEXT;
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "premiumPaymentId" TEXT;
+
+        -- PaymentOrder Verification & Idempotency Columns
+        ALTER TABLE "marrownode"."payment_orders" ADD COLUMN IF NOT EXISTS "paymentType" TEXT NOT NULL DEFAULT 'ONE_TIME';
+        ALTER TABLE "marrownode"."payment_orders" ADD COLUMN IF NOT EXISTS "verificationStatus" TEXT NOT NULL DEFAULT 'pending';
+        ALTER TABLE "marrownode"."payment_orders" ADD COLUMN IF NOT EXISTS "entitlementGranted" BOOLEAN NOT NULL DEFAULT false;
+        ALTER TABLE "marrownode"."payment_orders" ADD COLUMN IF NOT EXISTS "webhookEventId" TEXT;
+        ALTER TABLE "marrownode"."payment_orders" ADD COLUMN IF NOT EXISTS "verifiedAt" TIMESTAMP(3);
+        CREATE UNIQUE INDEX IF NOT EXISTS "payment_orders_razorpayPaymentId_key"
+          ON "marrownode"."payment_orders"("razorpayPaymentId");
+
+        -- Webhook Delivery Deduplication Log Table
+        CREATE TABLE IF NOT EXISTS "marrownode"."payment_webhook_events" (
+          "id" TEXT NOT NULL,
+          "eventKey" TEXT NOT NULL,
+          "eventType" TEXT NOT NULL,
+          "orderId" TEXT,
+          "paymentId" TEXT,
+          "status" TEXT NOT NULL DEFAULT 'processed',
+          "payloadJson" JSONB,
+          "processedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "payment_webhook_events_pkey" PRIMARY KEY ("id")
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS "payment_webhook_events_eventKey_key"
+          ON "marrownode"."payment_webhook_events"("eventKey");
+        CREATE INDEX IF NOT EXISTS "payment_webhook_events_orderId_idx"
+          ON "marrownode"."payment_webhook_events"("orderId");
+        CREATE INDEX IF NOT EXISTS "payment_webhook_events_paymentId_idx"
+          ON "marrownode"."payment_webhook_events"("paymentId");
+      `;
+
+      for (const statement of splitPostgreSqlStatements(ddlSql)) {
+        await prisma.$executeRawUnsafe(statement);
+      }
 
       console.log('[MarrowNode DB Init] marrownode schema and tables successfully provisioned.');
       globalForInit.__marrownode_schema_initialized = true;

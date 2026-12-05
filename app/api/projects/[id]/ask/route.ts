@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth, getOrCreateCurrentProfile } from '@/lib/auth';
 import { askProjectQuestion } from '@/lib/services/ai-query';
 import { getSafeErrorResponse } from '@/lib/errors';
+import { assertProjectUnlocked } from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // 60s execution allowance for deep AST/history queries
@@ -50,7 +51,9 @@ export async function POST(
   }
 
   try {
-    await requireAuth();
+    const supabaseUser = await requireAuth();
+    const profile = await getOrCreateCurrentProfile(supabaseUser);
+    await assertProjectUnlocked(profile.id, projectId);
     const body = await request.json().catch(() => ({}));
     const query = body?.query;
 

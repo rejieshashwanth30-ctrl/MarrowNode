@@ -18,6 +18,7 @@ import { invalidateProjectContextCache, verifyProjectFreshness } from '@/lib/ser
 import { invalidateOnboardingCache } from '@/lib/services/onboarding';
 import { prisma } from '@/lib/prisma';
 import { getSafeErrorResponse } from '@/lib/errors';
+import { assertProjectUnlocked } from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,7 @@ export async function GET(
   try {
     await requireAuth();
     const profile = await getOrCreateCurrentProfile();
+    await assertProjectUnlocked(profile.id, params.id);
     const forceFresh = request.nextUrl.searchParams.get('fresh') === 'true';
 
     const result = await verifyProjectFreshness({

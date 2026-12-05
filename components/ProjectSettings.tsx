@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useTheme } from '@/components/ThemeProvider';
 import { usePwa } from '@/components/PwaProvider';
+import { RazorpayCheckoutPanel } from '@/components/RazorpayCheckoutPanel';
+import type { EntitlementSummary, RepositorySlotInfo } from '@/lib/payments/entitlements';
 import {
   Settings,
   Github,
@@ -34,14 +36,30 @@ interface ProjectSettingsProps {
     defaultBranch?: string;
     visibility?: string;
   } | null;
+  user?: {
+    displayName?: string | null;
+    email?: string | null;
+  } | null;
+  entitlement?: EntitlementSummary | null;
+  onEntitlementUpdated?: (
+    entitlement: EntitlementSummary,
+    slots?: RepositorySlotInfo[] | null
+  ) => void;
   onProjectUpdated?: () => void;
   onNavigateToMcp?: () => void;
 }
 
-export function ProjectSettings({ project, onProjectUpdated, onNavigateToMcp }: ProjectSettingsProps) {
+export function ProjectSettings({
+  project,
+  user,
+  entitlement,
+  onEntitlementUpdated,
+  onProjectUpdated,
+  onNavigateToMcp,
+}: ProjectSettingsProps) {
   const { theme, setTheme } = useTheme();
   const { isStandalone, canInstall, platformHint, promptInstall } = usePwa();
-  const [activeTab, setActiveTab] = useState<'general' | 'analysis' | 'github' | 'mcp' | 'appearance' | 'app'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'analysis' | 'github' | 'mcp' | 'billing' | 'appearance' | 'app'>('general');
   const [savedNotice, setSavedNotice] = useState(false);
   const [projectName, setProjectName] = useState(project?.name || '');
   const [description, setDescription] = useState(project?.description || '');
@@ -191,6 +209,7 @@ export function ProjectSettings({ project, onProjectUpdated, onNavigateToMcp }: 
           { id: 'analysis', label: 'Analysis' },
           { id: 'github', label: 'GitHub & PR Check' },
           { id: 'mcp', label: 'MCP / AI Agents' },
+          { id: 'billing', label: 'Billing' },
           { id: 'appearance', label: 'Appearance' },
           { id: 'app', label: 'App' },
         ].map((tab) => (
@@ -493,7 +512,20 @@ export function ProjectSettings({ project, onProjectUpdated, onNavigateToMcp }: 
           </div>
         )}
 
-        {/* Tab 5: Appearance */}
+        {/* Tab 5: Billing (Razorpay Standard Checkout) */}
+        {activeTab === 'billing' && (
+          <div className="max-w-3xl font-sans">
+            <RazorpayCheckoutPanel
+              customerName={user?.displayName}
+              customerEmail={user?.email}
+              initialEntitlement={entitlement}
+              onEntitlementUpdated={onEntitlementUpdated}
+              showHistory
+            />
+          </div>
+        )}
+
+        {/* Tab 6: Appearance */}
         {activeTab === 'appearance' && (
           <div className="space-y-4 max-w-xl font-sans">
             <label className="text-xs font-medium text-text-primary dark:text-white block font-sans">

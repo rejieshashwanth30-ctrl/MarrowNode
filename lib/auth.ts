@@ -94,12 +94,17 @@ export async function getOrCreateCurrentProfile(supabaseUser?: SupabaseUser) {
 export function sanitizeProfileForClient<T extends Record<string, any> | null | undefined>(profile: T) {
   if (!profile) return null;
   const conn = profile.githubConnection;
+  const isPremium = Boolean(profile.isPremium);
   return {
     id: profile.id,
     supabaseUserId: profile.supabaseUserId,
     email: profile.email,
     displayName: profile.displayName || profile.email?.split('@')[0] || 'Developer',
     avatarUrl: profile.avatarUrl || null,
+    planType: isPremium ? 'PREMIUM' : 'FREE',
+    isPremium,
+    repositoryLimit: isPremium ? Math.max(5, Number(profile.repositoryLimit || 5)) : 1,
+    premiumPurchasedAt: profile.premiumPurchasedAt || null,
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,
     githubConnection: conn

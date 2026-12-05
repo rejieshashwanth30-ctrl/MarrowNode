@@ -4,6 +4,7 @@ import { fetchUserRepositories, GitHubApiError } from '@/lib/github/client';
 import { ensureMarrowNodeSchema } from '@/lib/db/init';
 import { validateGitHubConnection } from '@/lib/github/connection-validator';
 import { prisma } from '@/lib/prisma';
+import { getUserRepositoryAccessSnapshot } from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -111,29 +112,55 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 6. Normalize response format
-    const repositories = filtered.map((r) => ({
-      id: r.id,
-      name: r.name,
-      fullName: r.full_name,
-      owner: r.owner.login,
-      ownerAvatarUrl: r.owner.avatar_url,
-      description: r.description,
-      htmlUrl: r.html_url,
-      defaultBranch: r.default_branch,
-      isPrivate: r.private,
-      isFork: r.fork,
-      language: r.language,
-      stargazersCount: r.stargazers_count,
-      forksCount: r.forks_count,
-      updatedAt: r.updated_at,
-      pushedAt: r.pushed_at,
-    }));
+    const accessSnapshot = await getUserRepositoryAccessSnapshot(profile.id);
+    const connectedMap = new Map<string, { slotNumber: number; isLocked: boolean }>();
+    for (const proj of accessSnapshot.projects) {
+      const slot = accessSnapshot.projectSlotMap.get(proj.id);
+      if (!slot) continue;
+      if (proj.githubOwner && proj.githubRepositoryName) {
+        connectedMap.set(
+          `${proj.githubOwner.toLowerCase()}/${proj.githubRepositoryName.toLowerCase()}`,
+          slot
+        );
+      }
+    }
+
+    // 6. Normalize response format with repository access slot/lock state
+    const repositories = filtered.map((r) => {
+      const existingSlot = connectedMap.get(r.full_name.toLowerCase()) || null;
+      const alreadyConnected = Boolean(existingSlot);
+      const isLockedForConnect = existingSlot
+        ? existingSlot.isLocked
+        : accessSnapshot.entitlement.remainingSlots <= 0;
+
+      return {
+        id: r.id,
+        name: r.name,
+        fullName: r.full_name,
+        owner: r.owner.login,
+        ownerAvatarUrl: r.owner.avatar_url,
+        description: r.description,
+        htmlUrl: r.html_url,
+        defaultBranch: r.default_branch,
+        isPrivate: r.private,
+        isFork: r.fork,
+        language: r.language,
+        stargazersCount: r.stargazers_count,
+        forksCount: r.forks_count,
+        updatedAt: r.updated_at,
+        pushedAt: r.pushed_at,
+        alreadyConnected,
+        slotNumber: existingSlot?.slotNumber ?? null,
+        isLockedForConnect,
+      };
+    });
 
     return NextResponse.json({
       connected: true,
       githubUsername: effectiveUsername,
       repositories,
+      entitlement: accessSnapshot.entitlement,
+      slots: accessSnapshot.slots,
       page,
       perPage,
       hasMore: rawRepos.length === perPage,

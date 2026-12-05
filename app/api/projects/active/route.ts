@@ -3,6 +3,10 @@ import { requireAuth, getOrCreateCurrentProfile, sanitizeProfileForClient } from
 import { getActiveUserProject, setActiveUserProject } from '@/lib/services/projects';
 import { getProjectWorkstationContext } from '@/lib/services/project-context';
 import { prisma } from '@/lib/prisma';
+import {
+  RepositoryLimitError,
+  getUserRepositoryAccessSnapshot,
+} from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,17 +21,29 @@ export async function GET(request: NextRequest) {
     const profile = await getOrCreateCurrentProfile();
     const activeProject = await getActiveUserProject();
 
-    // Query user's projects for unified dashboard hydration
-    const userProjects = await prisma.project.findMany({
-      where: { ownerId: profile.id },
-      orderBy: { updatedAt: 'desc' },
-      include: {
-        repository: true,
-        analyses: {
-          orderBy: { createdAt: 'desc' },
-          take: 1,
+    // Query user's projects and entitlement snapshot for unified dashboard hydration
+    const [userProjectsRaw, accessSnapshot] = await Promise.all([
+      prisma.project.findMany({
+        where: { ownerId: profile.id },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        include: {
+          repository: true,
+          analyses: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+          },
         },
-      },
+      }),
+      getUserRepositoryAccessSnapshot(profile.id),
+    ]);
+
+    const userProjects = userProjectsRaw.map((proj) => {
+      const slot = accessSnapshot.projectSlotMap.get(proj.id);
+      return {
+        ...proj,
+        slotNumber: slot?.slotNumber ?? 1,
+        isLocked: slot?.isLocked ?? false,
+      };
     });
 
     if (!activeProject) {
@@ -38,6 +54,8 @@ export async function GET(request: NextRequest) {
         context: null,
         user: sanitizeProfileForClient(profile),
         projects: userProjects,
+        entitlement: accessSnapshot.entitlement,
+        slots: accessSnapshot.slots,
       });
     }
 
@@ -54,6 +72,8 @@ export async function GET(request: NextRequest) {
       context,
       user: sanitizeProfileForClient(profile),
       projects: userProjects,
+      entitlement: accessSnapshot.entitlement,
+      slots: accessSnapshot.slots,
     });
   } catch (error: any) {
     console.error('[MarrowNode Active Project GET Error]:', error);
@@ -91,6 +111,17 @@ export async function POST(request: NextRequest) {
       context,
     });
   } catch (error: any) {
+    if (error instanceof RepositoryLimitError || error?.name === 'RepositoryLimitError') {
+      return NextResponse.json(
+        {
+          error: error.message,
+          code: error.code || 'UPGRADE_REQUIRED',
+          upgradeRequired: Boolean(error.upgradeRequired),
+          entitlement: error.entitlement,
+        },
+        { status: error.statusCode || 403 }
+      );
+    }
     console.error('[MarrowNode Active Project POST Error]:', error);
     return NextResponse.json(
       { error: error?.message || 'Failed to set active project' },

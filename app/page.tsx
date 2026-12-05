@@ -140,6 +140,12 @@ export default function LandingPage() {
             >
               Contact
             </button>
+            <Link
+              href="/checkout"
+              className="hover:text-text-primary transition-colors dark:hover:text-white"
+            >
+              Pricing &amp; Checkout
+            </Link>
           </nav>
 
           {/* Action CTAs */}
@@ -198,6 +204,13 @@ export default function LandingPage() {
             >
               Contact
             </button>
+            <Link
+              href="/checkout"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block w-full text-left py-2 text-text-secondary hover:text-text-primary dark:text-[#C6CDC7] dark:hover:text-white font-medium"
+            >
+              Pricing &amp; Checkout
+            </Link>
             <div className="pt-2 border-t border-border dark:border-border-dark flex items-center justify-between">
               <Link
                 href="/auth"
@@ -674,6 +687,12 @@ export default function LandingPage() {
             >
               Contact
             </button>
+            <Link
+              href="/checkout"
+              className="hover:text-text-primary transition-colors dark:hover:text-white"
+            >
+              Checkout
+            </Link>
             <span className="text-border-strong">·</span>
             <a
               href="https://x.com/rejieshashhh"
