@@ -2886,3 +2886,37 @@ test('MarrowNode PWA: Manifest spec, square PNG icons, SW auth/API bypass, and i
   assert.ok(sidebarSrc.includes("id: 'mcp'"), 'Existing MCP sidebar entry must remain intact');
 });
 
+// =========================================================================
+// 14. PROJECT STRUCTURE GRAPH UX POLISH TESTS
+// =========================================================================
+test('Project Structure Graph UX Polish: Minimap removed, human-readable labels added, technical details retained', () => {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const graphSrc = fs.readFileSync(path.join(repoRoot, 'components', 'ArchitectureGraph.tsx'), 'utf8');
+  const nodeSrc = fs.readFileSync(path.join(repoRoot, 'components', 'graph', 'ArchitectureNodeComponent.tsx'), 'utf8');
+  const edgeSrc = fs.readFileSync(path.join(repoRoot, 'components', 'graph', 'ArchitectureEdgeComponent.tsx'), 'utf8');
+
+  // 1. Minimap must be completely removed while keeping core graph controls
+  assert.equal(/\bMiniMap\b/.test(graphSrc), false, 'MiniMap import and component must be removed');
+  assert.ok(graphSrc.includes('Fit'), 'Fit graph control must remain');
+  assert.ok(graphSrc.includes('Reset zoom, selection, and overlays'), 'Reset graph control must remain');
+  assert.ok(graphSrc.includes('Zoom in') && graphSrc.includes('Zoom out'), 'Zoom controls must remain');
+
+  // 2. Human-readable terminology in graph legend, nodes, and edges
+  assert.ok(graphSrc.includes('Starting Point'), 'Legend must use Starting Point');
+  assert.ok(graphSrc.includes('Project Area'), 'Legend must use Project Area');
+  assert.ok(graphSrc.includes('Depends on') && graphSrc.includes('Used by'), 'Legend/inspector must use Depends on and Used by');
+  assert.ok(graphSrc.includes('External Package'), 'Legend must use External Package');
+  assert.ok(graphSrc.includes('Circular Dependency'), 'Legend must use Circular Dependency');
+
+  assert.ok(nodeSrc.includes('PROJECT AREA') && nodeSrc.includes('EXTERNAL PACKAGE'));
+  assert.ok(nodeSrc.includes('STARTING POINT') && nodeSrc.includes('Circular'));
+  assert.ok(nodeSrc.includes('Used by:') && nodeSrc.includes('Uses:'));
+
+  assert.ok(edgeSrc.includes("'depends on'") && edgeSrc.includes("'used by'"));
+
+  // 3. Technical details preserved inside collapsible Technical details section
+  assert.ok(graphSrc.includes('Technical details'));
+  assert.ok(graphSrc.includes('Node ID') && graphSrc.includes('Node Type'));
+  assert.ok(graphSrc.includes('Inbound Fan-In (Used by)') && graphSrc.includes('Outbound Fan-Out (Uses)'));
+});
+

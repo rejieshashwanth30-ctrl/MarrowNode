@@ -37,6 +37,29 @@ export interface ArchitectureNodeData extends NormalizedGraphNode {
   [key: string]: any;
 }
 
+function formatHumanRoleLabel(type: string, isEntryPoint: boolean, isExternal?: boolean): string {
+  if (isExternal) return 'EXTERNAL PACKAGE';
+  if (type === 'Root') return 'PROJECT ROOT';
+  if (isEntryPoint) return 'STARTING POINT';
+  const lower = (type || '').toLowerCase();
+  if (lower.includes('db') || lower.includes('database') || lower.includes('prisma') || lower.includes('model')) {
+    return 'DATABASE AREA';
+  }
+  if (lower.includes('component') || lower.includes('ui') || lower.includes('view')) {
+    return 'UI COMPONENTS';
+  }
+  if (lower.includes('service') || lower.includes('auth') || lower.includes('core')) {
+    return 'CORE LOGIC';
+  }
+  if (lower.includes('util') || lower.includes('helper') || lower.includes('common')) {
+    return 'SHARED UTILITIES';
+  }
+  if (lower.includes('test')) return 'TESTS';
+  if (lower.includes('asset') || lower.includes('public')) return 'ASSETS';
+  if (lower.includes('file')) return 'FILE';
+  return 'PROJECT AREA';
+}
+
 function getNodeIcon(type: string, isEntryPoint: boolean, isExternal?: boolean) {
   if (isExternal) {
     return <ExternalLink className="w-3.5 h-3.5 text-text-muted dark:text-[#9AC6A7]" />;
@@ -189,14 +212,17 @@ export const ArchitectureNodeComponent = memo(function ArchitectureNodeComponent
             <ExternalLink className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
           </div>
           <div className="min-w-0 flex-1">
+            <div className="text-[10px] text-text-muted dark:text-[#9FB3A6] uppercase tracking-wider font-bold">
+              EXTERNAL PACKAGE
+            </div>
             <div
-              className="text-[13px] font-bold text-text-primary dark:text-white truncate"
+              className="text-[13px] font-bold text-text-primary dark:text-white truncate mt-0.5"
               title={nodeData.name}
             >
               {nodeData.name}
             </div>
-            <div className="text-[10px] text-text-muted dark:text-[#9FB3A6] uppercase tracking-wider font-semibold">
-              External · {nodeData.fanIn} area{nodeData.fanIn === 1 ? '' : 's'}
+            <div className="text-[10px] text-text-secondary dark:text-[#A8B9AE] font-medium mt-0.5">
+              Used by {nodeData.fanIn} {nodeData.fanIn === 1 ? 'project area' : 'project areas'}
             </div>
           </div>
         </div>
@@ -243,9 +269,9 @@ export const ArchitectureNodeComponent = memo(function ArchitectureNodeComponent
           {nodeData.path}
         </div>
 
-        <div className="flex items-center justify-between pt-1.5 border-t border-border/80 dark:border-[#2E3E34] text-[10px] text-text-secondary dark:text-[#C5D1C8] font-mono">
-          <span>{nodeData.fanIn} caller{nodeData.fanIn === 1 ? '' : 's'}</span>
-          <span>{nodeData.fanOut} import{nodeData.fanOut === 1 ? '' : 's'}</span>
+        <div className="flex items-center justify-between pt-1.5 border-t border-border/80 dark:border-[#2E3E34] text-[10px] text-text-secondary dark:text-[#C5D1C8] font-sans font-medium">
+          <span>Used by: {nodeData.fanIn}</span>
+          <span>Uses: {nodeData.fanOut}</span>
         </div>
 
         <Handle
@@ -280,39 +306,39 @@ export const ArchitectureNodeComponent = memo(function ArchitectureNodeComponent
             {getNodeIcon(nodeData.type, nodeData.isEntryPoint, false)}
           </div>
           <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted dark:text-[#98ABA0] truncate">
-            {nodeData.type}
+            {formatHumanRoleLabel(nodeData.type, nodeData.isEntryPoint, false)}
           </span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
           {isImpactTarget && (
             <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-copper text-white dark:bg-[#4A2511] dark:text-[#FDBA74]">
-              Target
+              Selected
             </span>
           )}
           {isImpactDirect && !isImpactTarget && (
             <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-copper/15 text-copper dark:bg-[#3A2013] dark:text-[#FB923C]">
-              Direct impact
+              Direct Connection
             </span>
           )}
           {isImpactTransitive && !isImpactDirect && !isImpactTarget && (
             <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-500/15 text-amber-700 dark:bg-[#3A280A] dark:text-[#FCD34D]">
-              Transitive
+              Indirect Connection
             </span>
           )}
           {nodeData.isEntryPoint && !isImpactTarget && !isImpactDirect && (
             <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-forest/15 text-forest dark:bg-[#22392B] dark:text-[#6EE7B7] flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-forest dark:bg-[#34D399]" />
-              <span>Entry</span>
+              <span>Starting Point</span>
             </span>
           )}
           {nodeData.isCycle && (
             <span
-              title="Part of a circular dependency cycle"
+              title="This project area is part of a circular dependency"
               className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-copper/15 text-copper dark:bg-[#382115] dark:text-[#FB923C] flex items-center gap-0.5"
             >
               <AlertTriangle className="w-2.5 h-2.5" />
-              <span>Cycle</span>
+              <span>Circular</span>
             </span>
           )}
           {nodeData.isIsolated && !nodeData.isEntryPoint && !isImpactTarget && (
@@ -333,14 +359,14 @@ export const ArchitectureNodeComponent = memo(function ArchitectureNodeComponent
         </div>
       </div>
 
-      {/* Node Stats Row: Files & In/Out Connections */}
+      {/* Node Stats Row: Files & Human-Readable Connections */}
       <div className="flex items-center justify-between pt-2 border-t border-border/80 dark:border-[#2E3E34] text-[11px] font-sans">
         <span className="font-semibold text-text-secondary dark:text-[#D5DFD8]">
           {nodeData.filesCount} {nodeData.filesCount === 1 ? 'file' : 'files'}
         </span>
 
-        <span className="font-mono text-[10px] text-text-secondary dark:text-[#B5C6BB]">
-          {nodeData.fanIn} in · {nodeData.fanOut} out
+        <span className="text-[10px] font-medium text-text-secondary dark:text-[#B5C6BB]">
+          Used by: {nodeData.fanIn} · Uses: {nodeData.fanOut}
         </span>
       </div>
 

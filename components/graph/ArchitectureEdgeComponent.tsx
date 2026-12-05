@@ -96,7 +96,19 @@ export const ArchitectureEdgeComponent = memo(function ArchitectureEdgeComponent
     strokeDasharray: isCycle ? '6 4' : isImpactTransitive ? '5 3' : isExternal ? '4 4' : undefined,
   };
 
-  const relationshipLabel = edgeData?.relationship || 'imports';
+  const rawRel = edgeData?.relationship || 'imports';
+  const relationshipLabel =
+    isInbound || isImpactDirect
+      ? 'used by'
+      : rawRel === 'imports' || rawRel === 'uses' || rawRel === 'calls'
+      ? 'depends on'
+      : rawRel === 're-exports'
+      ? 'shares'
+      : rawRel === 'type-only'
+      ? 'types'
+      : rawRel === 'configures'
+      ? 'sets up'
+      : rawRel;
   const connectionCountText =
     edgeData?.connectionCount && edgeData.connectionCount > 1
       ? ` (${edgeData.connectionCount})`
@@ -105,8 +117,8 @@ export const ArchitectureEdgeComponent = memo(function ArchitectureEdgeComponent
   const tooltipText =
     edgeData?.evidence ||
     (edgeData?.symbols && edgeData.symbols.length > 0
-      ? `Imports: ${edgeData.symbols.join(', ')}`
-      : `${edgeData?.source} ${relationshipLabel} ${edgeData?.target}`);
+      ? `Uses: ${edgeData.symbols.join(', ')}`
+      : `${edgeData?.source} depends on ${edgeData?.target}`);
 
   return (
     <>

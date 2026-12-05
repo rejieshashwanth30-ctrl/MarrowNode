@@ -7,7 +7,6 @@ import {
   ReactFlowProvider,
   Background,
   BackgroundVariant,
-  MiniMap,
   useReactFlow,
   MarkerType,
   Node,
@@ -107,8 +106,23 @@ const edgeTypes = {
   architectureEdge: ArchitectureEdgeComponent,
 };
 
+function formatHumanPartType(type: string, isEntryPoint: boolean, isExternal?: boolean): string {
+  if (isExternal) return 'External Package';
+  if (type === 'Root') return 'Project Root';
+  if (isEntryPoint) return 'Starting Point';
+  const lower = (type || '').toLowerCase();
+  if (lower.includes('db') || lower.includes('database') || lower.includes('prisma')) return 'Database Area';
+  if (lower.includes('component') || lower.includes('ui')) return 'UI Components';
+  if (lower.includes('service') || lower.includes('auth') || lower.includes('core')) return 'Core Logic';
+  if (lower.includes('util')) return 'Utilities';
+  if (lower.includes('test')) return 'Tests';
+  if (lower.includes('asset') || lower.includes('public')) return 'Assets';
+  if (lower.includes('file')) return 'File';
+  return 'Project Area';
+}
+
 /**
- * Inner Flow Canvas with interactive React Flow state, MiniMap & controls
+ * Inner Flow Canvas with interactive React Flow state & controls
  */
 function ArchitectureFlowCanvas({
   modelResult,
@@ -404,31 +418,6 @@ function ArchitectureFlowCanvas({
         className="touch-none"
       >
         <Background variant={BackgroundVariant.Dots} gap={22} size={1.1} className="opacity-45 dark:opacity-30" />
-
-        {/* Compact Theme-aware MiniMap */}
-        <MiniMap
-          pannable
-          zoomable
-          nodeStrokeWidth={2}
-          nodeStrokeColor={(n) => {
-            const d = n.data as unknown as ArchitectureNodeData;
-            if (d?.isSelected) return '#34D399';
-            if (d?.isImpactTarget || d?.isImpactDirect) return '#FB923C';
-            if (d?.isCycle) return '#F59E0B';
-            return '#557260';
-          }}
-          nodeColor={(n) => {
-            const d = n.data as unknown as ArchitectureNodeData;
-            if (d?.isImpactTarget) return '#7C2D12';
-            if (d?.isSelected) return '#1E4631';
-            if (d?.type === 'Root') return '#234231';
-            if (d?.isExternal) return '#1B251E';
-            return '#1D2922';
-          }}
-          maskColor="rgba(10, 16, 13, 0.72)"
-          className="!bg-surface/95 dark:!bg-[#0D1410] !border !border-border dark:!border-[#34453A] !rounded-lg !shadow-md hidden md:block !bottom-3 !right-3"
-          style={{ width: 152, height: 100 }}
-        />
       </ReactFlow>
 
       {/* Non-destructive Search Empty State Toast */}
@@ -454,7 +443,7 @@ function ArchitectureFlowCanvas({
           {impactOverlay.isLoading ? (
             <div className="flex items-center gap-2 text-text-secondary dark:text-[#DCE5DF]">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-copper dark:text-[#FB923C]" />
-              <span>Calculating blast radius for {impactOverlay.targetName}…</span>
+              <span>Checking possible impact for {impactOverlay.targetName}…</span>
             </div>
           ) : impactOverlay.error ? (
             <div className="flex items-center justify-between gap-2">
@@ -473,13 +462,13 @@ function ArchitectureFlowCanvas({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 font-semibold text-text-primary dark:text-white">
                   <Zap className="w-3.5 h-3.5 text-copper dark:text-[#FB923C] shrink-0" />
-                  <span className="truncate">Impact: {impactOverlay.targetName}</span>
+                  <span className="truncate">Possible Impact: {impactOverlay.targetName}</span>
                   <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-copper/15 text-copper dark:bg-[#3A2013] dark:text-[#FDBA74]">
                     {impactOverlay.blastRating}
                   </span>
                 </div>
                 <div className="text-[11px] text-text-secondary dark:text-[#B5C6BB] mt-0.5">
-                  {impactOverlay.directCount} direct · {impactOverlay.transitiveCount} transitive consumer{impactOverlay.transitiveCount === 1 ? '' : 's'}
+                  {impactOverlay.directCount} direct connection{impactOverlay.directCount === 1 ? '' : 's'} · {impactOverlay.transitiveCount} indirect connection{impactOverlay.transitiveCount === 1 ? '' : 's'}
                 </div>
               </div>
               <button
@@ -554,23 +543,23 @@ function ArchitectureFlowCanvas({
           } flex-wrap items-center gap-3 px-3 py-1.5 bg-surface/95 dark:bg-[#18221C]/95 backdrop-blur-xs border border-border dark:border-[#3A4D41] rounded-xl text-[11px] text-text-secondary dark:text-[#DCE5DF] shadow-sm`}
         >
           <span className="flex items-center gap-1.5 font-medium text-forest dark:text-[#6EE7B7]">
-            <span className="w-2 h-2 rounded-full bg-forest dark:bg-[#34D399]" /> Entrypoint
+            <span className="w-2 h-2 rounded-full bg-forest dark:bg-[#34D399]" /> Starting Point
           </span>
           <span className="flex items-center gap-1.5 font-medium">
-            <span className="w-2 h-2 rounded-full bg-border-strong dark:bg-[#6E947A]" /> Module
+            <span className="w-2 h-2 rounded-full bg-border-strong dark:bg-[#6E947A]" /> Project Area
           </span>
           <span className="flex items-center gap-1.5 font-medium text-forest dark:text-[#6EE7B7]">
-            <span className="w-3 h-0.5 bg-forest dark:bg-[#34D399]" /> Uses
+            <span className="w-3 h-0.5 bg-forest dark:bg-[#34D399]" /> Depends on
           </span>
           <span className="flex items-center gap-1.5 font-medium text-copper dark:text-[#FB923C]">
             <span className="w-3 h-0.5 bg-copper dark:bg-[#FB923C]" /> Used by
           </span>
           <span className="flex items-center gap-1.5 font-medium text-text-muted dark:text-[#9FB3A6]">
-            <span className="w-3 border-t border-dashed border-current" /> External
+            <span className="w-3 border-t border-dashed border-current" /> External Package
           </span>
           {modelResult.cyclesDetectedCount > 0 && (
             <span className="flex items-center gap-1.5 font-medium text-amber-600 dark:text-[#FBBF24]">
-              <span className="w-2 h-2 rounded-full bg-amber-500" /> Cycle ({modelResult.cyclesDetectedCount})
+              <span className="w-2 h-2 rounded-full bg-amber-500" /> Circular Dependency · {modelResult.cyclesDetectedCount} connection{modelResult.cyclesDetectedCount === 1 ? '' : 's'}
             </span>
           )}
         </div>
@@ -912,7 +901,7 @@ export function ArchitectureGraph({
             <div className="min-w-0">
               <div className="flex items-center gap-2 min-w-0 flex-wrap">
                 <Network className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
-                <CardTitle className="text-base sm:text-lg">Project Architecture</CardTitle>
+                <CardTitle className="text-base sm:text-lg">Project Structure</CardTitle>
 
                 {modelResult.isDrillDown && (
                   <div className="flex items-center gap-1.5 text-xs text-text-muted font-medium">
@@ -922,7 +911,7 @@ export function ArchitectureGraph({
                       onClick={handleBackToProject}
                       className="text-forest dark:text-[#9AC6A7] hover:underline"
                     >
-                      Architecture
+                      Project Structure
                     </button>
                     <span>/</span>
                     <span className="text-text-primary dark:text-white font-mono">{activeLevel}</span>
@@ -932,10 +921,10 @@ export function ArchitectureGraph({
 
               <p className="text-xs text-text-muted mt-0.5">
                 {modelResult.isDrillDown
-                  ? `Showing internal wiring and files in /${activeLevel}`
+                  ? `Showing project code and files inside /${activeLevel}`
                   : depthMode === 'files'
-                  ? 'File-level AST import relationships across the codebase'
-                  : 'Layered software architecture: entrypoints, modules, core services, database, and dependencies'}
+                  ? 'File-level connections across your source code'
+                  : 'See the main parts of your project, what each area depends on, and external packages'}
               </p>
             </div>
 
@@ -955,7 +944,7 @@ export function ArchitectureGraph({
                       : 'text-text-muted hover:text-text-primary dark:hover:text-white'
                   }`}
                 >
-                  Architecture
+                  Overview
                 </button>
                 <button
                   type="button"
@@ -966,7 +955,7 @@ export function ArchitectureGraph({
                       : 'text-text-muted hover:text-text-primary dark:hover:text-white'
                   }`}
                 >
-                  Modules
+                  Project Areas
                 </button>
                 <button
                   type="button"
@@ -1159,7 +1148,7 @@ export function ArchitectureGraph({
             >
               <span className="flex items-center gap-1.5 truncate">
                 <Layers className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
-                <span>{activeNode ? 'Part Details:' : 'Architecture Overview'}</span>
+                <span>{activeNode ? 'Part Details:' : 'Structure Overview'}</span>
                 {activeNode && (
                   <strong className="text-text-primary dark:text-white truncate">{activeNode.name}</strong>
                 )}
@@ -1195,9 +1184,9 @@ export function ArchitectureGraph({
                     <Badge
                       variant={activeNode.health === 'stable' ? 'success' : 'forest'}
                       size="xs"
-                      className="font-sans font-medium uppercase"
+                      className="font-sans font-medium"
                     >
-                      {activeNode.type}
+                      {formatHumanPartType(activeNode.type, activeNode.isEntryPoint, activeNode.isExternal)}
                     </Badge>
                     <button
                       type="button"
@@ -1292,15 +1281,15 @@ export function ArchitectureGraph({
                     <div className="mt-2 p-2.5 rounded-lg bg-copper/10 dark:bg-[#2A1910] border border-copper/30 dark:border-[#FB923C]/30 text-xs space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-copper dark:text-[#FB923C]">
-                          Blast Radius: {impactOverlay.blastRating}
+                          Possible Impact: {impactOverlay.blastRating}
                         </span>
                         <span className="font-mono text-[10px] text-text-secondary dark:text-[#DCE5DF]">
-                          {impactOverlay.directCount} direct · {impactOverlay.transitiveCount} transitive
+                          {impactOverlay.directCount} direct · {impactOverlay.transitiveCount} indirect
                         </span>
                       </div>
                       {impactOverlay.directCount === 0 && impactOverlay.transitiveCount === 0 && (
                         <p className="text-[11px] text-text-secondary dark:text-[#C5D1C8]">
-                          No internal importers reference this target directly.
+                          No other analyzed project code directly uses this part.
                         </p>
                       )}
                       {onNavigateToImpact && (
@@ -1325,27 +1314,27 @@ export function ArchitectureGraph({
                       {activeNode.filesCount}
                     </span>
                   </div>
-                  <div className="min-w-0" title="Other parts that depend on this part">
+                  <div className="min-w-0" title="Other project parts that depend on this">
                     <span className="text-[10px] uppercase tracking-wider text-text-muted block font-medium">Used by</span>
                     <span className="text-xs font-semibold text-copper dark:text-[#E69E7B]">
-                      {activeNode.fanIn} {activeNode.fanIn === 1 ? 'part' : 'parts'}
+                      {activeNode.fanIn} {activeNode.fanIn === 1 ? 'area' : 'areas'}
                     </span>
                   </div>
-                  <div className="min-w-0" title="Parts this area depends on">
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted block font-medium">Uses</span>
+                  <div className="min-w-0" title="Dependencies or areas this part uses">
+                    <span className="text-[10px] uppercase tracking-wider text-text-muted block font-medium">Depends on</span>
                     <span className="text-xs font-semibold text-forest dark:text-[#9AC6A7]">
-                      {activeNode.fanOut} {activeNode.fanOut === 1 ? 'part' : 'parts'}
+                      {activeNode.fanOut} {activeNode.fanOut === 1 ? 'area' : 'areas'}
                     </span>
                   </div>
                 </div>
 
-                {/* Directional Relationships: Uses vs Used By */}
+                {/* Directional Relationships: Depends on vs Used by */}
                 <div className="space-y-3 pt-1 border-t border-border dark:border-border-dark text-xs font-sans">
-                  {/* Directly Uses */}
+                  {/* Depends on */}
                   <div>
                     <span className="text-[11px] uppercase tracking-wider text-text-muted block mb-1.5 flex items-center gap-1 font-medium">
                       <ArrowRight className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7] shrink-0" />
-                      <span>Directly uses ({activeNode.dependencies.length})</span>
+                      <span>Depends on ({activeNode.dependencies.length})</span>
                     </span>
                     {activeNode.dependencies.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
@@ -1370,16 +1359,16 @@ export function ArchitectureGraph({
                       </div>
                     ) : (
                       <span className="text-text-muted text-xs italic font-sans block">
-                        None (this part does not depend on other analyzed areas)
+                        None (does not depend on other analyzed areas)
                       </span>
                     )}
                   </div>
 
-                  {/* Used By */}
+                  {/* Used by */}
                   <div>
                     <span className="text-[11px] uppercase tracking-wider text-text-muted block mb-1.5 flex items-center gap-1 font-medium">
                       <ArrowLeft className="w-3.5 h-3.5 text-copper dark:text-[#E69E7B] shrink-0" />
-                      <span>Other parts that depend on this ({activeNode.dependents.length})</span>
+                      <span>Used by ({activeNode.dependents.length})</span>
                     </span>
                     {activeNode.dependents.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
@@ -1404,18 +1393,18 @@ export function ArchitectureGraph({
                       </div>
                     ) : (
                       <span className="text-text-muted text-xs italic font-sans block">
-                        None (no other analyzed parts directly import this)
+                        None (no other analyzed code directly uses this)
                       </span>
                     )}
                   </div>
                 </div>
 
-                {/* Related Real Files */}
+                {/* Related Real Source Code */}
                 {activeNode.relatedFiles && activeNode.relatedFiles.length > 0 && (
                   <div className="pt-2 border-t border-border dark:border-border-dark font-sans">
                     <span className="text-[11px] uppercase tracking-wider text-text-muted block mb-2 flex items-center gap-1 font-medium">
                       <FileCode className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
-                      <span>Related source files ({activeNode.relatedFiles.length})</span>
+                      <span>Related source code ({activeNode.relatedFiles.length})</span>
                     </span>
                     <div className="space-y-1.5">
                       {activeNode.relatedFiles.map((file) => (
@@ -1438,12 +1427,13 @@ export function ArchitectureGraph({
                   </summary>
                   <div className="mt-2 p-2.5 rounded-lg bg-surface-subtle dark:bg-[#141A16] font-mono text-[10px] space-y-1 text-text-muted">
                     <div>Node ID: {activeNode.id}</div>
+                    <div>Node Type: {activeNode.type}</div>
                     <div>Area Path: {activeNode.path}</div>
-                    <div>Inbound Fan-In: {activeNode.fanIn}</div>
-                    <div>Outbound Fan-Out: {activeNode.fanOut}</div>
+                    <div>Inbound Fan-In (Used by): {activeNode.fanIn}</div>
+                    <div>Outbound Fan-Out (Uses): {activeNode.fanOut}</div>
                     {activeNode.loc > 0 && <div>Indexed LOC: {activeNode.loc.toLocaleString()} lines</div>}
-                    {activeNode.isCycle && <div className="text-copper">Status: Involved in detected circular cycle</div>}
-                    {activeNode.isIsolated && <div>Status: Isolated in analyzed code (0 connections)</div>}
+                    {activeNode.isCycle && <div className="text-copper">Status: Involved in circular dependency cycle</div>}
+                    {activeNode.isIsolated && <div>Status: Isolated (0 analyzed edges)</div>}
                   </div>
                 </details>
               </CardContent>
@@ -1454,33 +1444,37 @@ export function ArchitectureGraph({
                 <div className="flex items-center justify-between gap-2 w-full">
                   <div className="flex items-center gap-2 min-w-0">
                     <Network className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
-                    <CardTitle className="text-sm font-semibold">Architecture Overview</CardTitle>
+                    <CardTitle className="text-sm font-semibold">Project Structure Overview</CardTitle>
                   </div>
-                  <Badge variant="forest" size="xs" className="font-mono uppercase">
-                    {modelResult.depthMode}
+                  <Badge variant="forest" size="xs" className="font-sans font-medium">
+                    {modelResult.depthMode === 'architecture'
+                      ? 'Overview'
+                      : modelResult.depthMode === 'modules'
+                      ? 'Project Areas'
+                      : 'Files'}
                   </Badge>
                 </div>
               </CardHeader>
               <CardContent className="p-3.5 sm:p-4 space-y-4 flex-1 overflow-y-auto max-h-[calc(100vh-275px)] font-sans text-xs">
                 <p className="text-text-secondary dark:text-[#C6CDC7] leading-relaxed">
-                  Click any node on the graph to highlight its direct callers and dependencies, inspect source files, or run inline blast-radius analysis.
+                  Select any project part to see what it depends on, what uses it, its source code files, and its possible impact.
                 </p>
 
                 <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-surface-subtle dark:bg-[#1A221D] border border-border dark:border-border-dark text-center">
                   <div>
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Parts</span>
+                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Project Parts</span>
                     <span className="text-sm font-bold text-text-primary dark:text-white">
                       {modelResult.nodes.length}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Edges</span>
+                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Connections</span>
                     <span className="text-sm font-bold text-forest dark:text-[#6EE7B7]">
                       {modelResult.totalConnections}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Cycles</span>
+                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Circular</span>
                     <span
                       className={`text-sm font-bold ${
                         modelResult.cyclesDetectedCount > 0
@@ -1493,10 +1487,10 @@ export function ArchitectureGraph({
                   </div>
                 </div>
 
-                {/* Quick Jump: Key Areas */}
+                {/* Quick Jump: Main Project Areas */}
                 <div>
                   <span className="text-[10px] uppercase tracking-wider text-text-muted font-semibold block mb-2">
-                    Key subsystems ({modelResult.nodes.filter((n) => !n.isIsolated).length})
+                    Main project areas ({modelResult.nodes.filter((n) => !n.isIsolated).length})
                   </span>
                   <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
                     {modelResult.nodes
@@ -1513,8 +1507,8 @@ export function ArchitectureGraph({
                             <div className="font-semibold text-text-primary dark:text-white truncate">
                               {node.name}
                             </div>
-                            <div className="text-[10px] font-mono text-text-muted truncate">
-                              {node.filesCount} files · {node.fanIn} in / {node.fanOut} out
+                            <div className="text-[10px] font-sans text-text-muted truncate">
+                              {node.filesCount} files · Used by {node.fanIn} · Uses {node.fanOut}
                             </div>
                           </div>
                           <ArrowRight className="w-3.5 h-3.5 text-text-muted shrink-0" />
@@ -1526,7 +1520,7 @@ export function ArchitectureGraph({
                 {modelResult.cyclesDetectedCount === 0 && (
                   <div className="flex items-center gap-2 p-2.5 rounded-lg bg-forest/10 dark:bg-[#192D21] text-forest dark:text-[#6EE7B7] text-[11px]">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Zero circular dependencies detected across analyzed modules.</span>
+                    <span>Zero circular dependencies found across analyzed project areas.</span>
                   </div>
                 )}
               </CardContent>
