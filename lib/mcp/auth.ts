@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { prisma } from '@/lib/prisma';
 import { ensureMarrowNodeSchema } from '@/lib/db/init';
 import { AuthError, getCurrentUser, getOrCreateCurrentProfile } from '@/lib/auth';
+import { assertProjectUnlocked, RepositoryLimitError } from '@/lib/payments/entitlements';
 import type { McpPrincipal } from './types';
 
 const MCP_TOKEN_PREFIX = 'mn_mcp_';
@@ -273,11 +274,28 @@ export async function resolveAuthorizedProjectForMcp(
     if (!project) {
       throw new AuthError('Project not found or access denied.', 404);
     }
+    try {
+      await assertProjectUnlocked(principal.userId, project.id, 'mcp');
+    } catch (err: any) {
+      if (err instanceof RepositoryLimitError || err?.name === 'RepositoryLimitError') {
+        throw new AuthError(err.message, 403);
+      }
+      throw err;
+    }
     return project;
   }
 
-  // Fallback to the authenticated user's active project in PostgreSQL
+  // Fallback to the authenticated user's active unlocked project in PostgreSQL
   const active =
+    (await prisma.project.findFirst({
+      where: {
+        ownerId: principal.userId,
+        isActive: true,
+        repository: { is: { status: { not: 'frozen' } } },
+      },
+      include: projectInclude,
+      orderBy: { updatedAt: 'desc' },
+    })) ||
     (await prisma.project.findFirst({
       where: { ownerId: principal.userId, isActive: true },
       include: projectInclude,
@@ -291,6 +309,15 @@ export async function resolveAuthorizedProjectForMcp(
 
   if (!active) {
     throw new AuthError('No analyzed projects found for this MarrowNode account.', 404);
+  }
+
+  try {
+    await assertProjectUnlocked(principal.userId, active.id, 'mcp');
+  } catch (err: any) {
+    if (err instanceof RepositoryLimitError || err?.name === 'RepositoryLimitError') {
+      throw new AuthError(err.message, 403);
+    }
+    throw err;
   }
 
   return active;

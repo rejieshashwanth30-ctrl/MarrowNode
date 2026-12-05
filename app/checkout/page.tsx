@@ -13,15 +13,15 @@ export default function CheckoutPage() {
 
   return (
     <div className="min-h-screen bg-ivory dark:bg-[#0B100D] text-text-primary flex flex-col font-sans overflow-x-hidden">
-      {/* Refined Top Navigation */}
+      {/* Sticky SaaS Top Navigation */}
       <header className="border-b border-border/80 bg-surface/85 backdrop-blur-md sticky top-0 z-40 dark:bg-[#111713]/90 dark:border-[#243028]">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link href="/" aria-label="MarrowNode home" className="shrink-0">
               <MarrowNodeLogo variant="full" size="sm" />
             </Link>
             <span className="hidden sm:inline-flex items-center text-xs font-medium text-text-muted border-l border-border dark:border-[#26322A] pl-2.5 truncate">
-              Plans &amp; Checkout
+              Pricing, Subscriptions &amp; Lifetime Deal
             </span>
           </div>
 
@@ -66,18 +66,17 @@ export default function CheckoutPage() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-3.5 sm:px-6 py-6 sm:py-10 space-y-6 sm:space-y-8">
-        {/* Clean SaaS Header */}
-        <div className="space-y-2.5 max-w-2xl">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 py-6 sm:py-10 space-y-6 sm:space-y-8">
+        <div className="space-y-2.5 max-w-3xl">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-border text-[11px] font-medium text-text-secondary shadow-xs dark:bg-[#141D17] dark:border-[#2A372E] dark:text-[#9AC6A7]">
             <ShieldCheck className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
-            <span>Simple One-Time Upgrade · No Subscription</span>
+            <span>Flexible Monthly Plans &amp; Founder Lifetime Deal</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-text-primary dark:text-white leading-tight">
-            Plans &amp; Repository Access
+            Plans &amp; Repository Entitlements
           </h1>
           <p className="text-xs sm:text-sm text-text-secondary dark:text-[#A8B3AC] leading-relaxed">
-            Explore your first repository free forever, or pay ₹90 once to unlock permanent lifetime access for up to 5 repositories.
+            Start free with 1 active repository, scale flexibly with Starter (₹90/mo) or Pro (₹279/mo), or lock in up to 5 lifetime repositories once for ₹999.
           </p>
         </div>
 

@@ -104,10 +104,14 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
           ON t5.table_schema = c.table_schema AND t5.table_name = 'payment_orders'
         INNER JOIN information_schema.tables t6
           ON t6.table_schema = c.table_schema AND t6.table_name = 'payment_webhook_events'
+        INNER JOIN information_schema.tables t7
+          ON t7.table_schema = c.table_schema AND t7.table_name = 'repo_swap_events'
         INNER JOIN information_schema.columns c2
-          ON c2.table_schema = c.table_schema AND c2.table_name = 'users' AND c2.column_name = 'isPremium'
+          ON c2.table_schema = c.table_schema AND c2.table_name = 'users' AND c2.column_name = 'planTier'
         INNER JOIN information_schema.columns c3
-          ON c3.table_schema = c.table_schema AND c3.table_name = 'payment_orders' AND c3.column_name = 'entitlementGranted'
+          ON c3.table_schema = c.table_schema AND c3.table_name = 'repositories' AND c3.column_name = 'accessSource'
+        INNER JOIN information_schema.columns c4
+          ON c4.table_schema = c.table_schema AND c4.table_name = 'payment_orders' AND c4.column_name = 'subscriptionId'
         WHERE c.table_schema = 'marrownode' 
           AND c.table_name = 'analyses' 
           AND c.column_name = 'totalBatches'
@@ -523,6 +527,44 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
           ON "marrownode"."payment_webhook_events"("orderId");
         CREATE INDEX IF NOT EXISTS "payment_webhook_events_paymentId_idx"
           ON "marrownode"."payment_webhook_events"("paymentId");
+
+        -- 4-Tier Plan, Subscription, Lifetime & Freeze Schema Extensions
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "planTier" TEXT NOT NULL DEFAULT 'free';
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "subscriptionStatus" TEXT NOT NULL DEFAULT 'none';
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "currentPeriodEnd" TIMESTAMP(3);
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "lifetimeSlotsTotal" INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "paymentProviderCustomerId" TEXT;
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "subscriptionId" TEXT;
+
+        ALTER TABLE "marrownode"."repositories" ADD COLUMN IF NOT EXISTS "status" TEXT NOT NULL DEFAULT 'active';
+        ALTER TABLE "marrownode"."repositories" ADD COLUMN IF NOT EXISTS "accessSource" TEXT NOT NULL DEFAULT 'free_slot';
+        ALTER TABLE "marrownode"."repositories" ADD COLUMN IF NOT EXISTS "accessType" TEXT NOT NULL DEFAULT 'standard';
+        ALTER TABLE "marrownode"."repositories" ADD COLUMN IF NOT EXISTS "isLifetimeLocked" BOOLEAN NOT NULL DEFAULT false;
+        ALTER TABLE "marrownode"."repositories" ADD COLUMN IF NOT EXISTS "lockedAt" TIMESTAMP(3);
+        CREATE INDEX IF NOT EXISTS "repositories_status_idx"
+          ON "marrownode"."repositories"("status");
+
+        ALTER TABLE "marrownode"."payment_orders" ADD COLUMN IF NOT EXISTS "subscriptionId" TEXT;
+        CREATE INDEX IF NOT EXISTS "payment_orders_subscriptionId_idx"
+          ON "marrownode"."payment_orders"("subscriptionId");
+
+        CREATE TABLE IF NOT EXISTS "marrownode"."repo_swap_events" (
+          "id" TEXT NOT NULL,
+          "userId" TEXT NOT NULL,
+          "projectId" TEXT,
+          "repoFullName" TEXT NOT NULL,
+          "action" TEXT NOT NULL DEFAULT 'disconnect',
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "repo_swap_events_pkey" PRIMARY KEY ("id"),
+          CONSTRAINT "repo_swap_events_userId_fkey" FOREIGN KEY ("userId") REFERENCES "marrownode"."users"("id") ON DELETE CASCADE ON UPDATE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS "repo_swap_events_userId_createdAt_idx"
+          ON "marrownode"."repo_swap_events"("userId", "createdAt");
+
+        -- Backfill existing legacy premium users cleanly to lifetime_5 if already granted
+        UPDATE "marrownode"."users"
+          SET "planTier" = 'lifetime_5', "lifetimeSlotsTotal" = GREATEST("lifetimeSlotsTotal", 5)
+          WHERE "isPremium" = true AND "planTier" = 'free' AND "lifetimeSlotsTotal" = 0;
       `;
 
       for (const statement of splitPostgreSqlStatements(ddlSql)) {

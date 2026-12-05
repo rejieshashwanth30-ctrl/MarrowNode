@@ -6,8 +6,9 @@ import { upsertRepository } from '@/lib/services/repositories';
 import { ensureMarrowNodeSchema } from '@/lib/db/init';
 import {
   RepositoryLimitError,
+  assignSlotMetadataForNewRepository,
   assertCanConnectRepository,
-  getUserRepositoryAccessSnapshot,
+  getUserRepoEntitlements,
 } from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
@@ -116,7 +117,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // 6. Upsert the Repository record in Neon
+    // 6. Upsert the Repository record in Neon and assign plan slot metadata
     const repository = await upsertRepository(project.id, {
       githubRepoId: String(repoDetails.id),
       owner: repoDetails.owner.login,
@@ -131,7 +132,8 @@ export async function POST(request: NextRequest) {
       isFork: repoDetails.fork,
     });
 
-    const accessSnapshot = await getUserRepositoryAccessSnapshot(profile.id);
+    await assignSlotMetadataForNewRepository(profile.id, repository.id);
+    const accessSnapshot = await getUserRepoEntitlements(profile.id);
 
     console.log(
       `[MarrowNode Repository Connect] Connected repo ${repoDetails.full_name} for user ${profile.id} in project ${project.id}`

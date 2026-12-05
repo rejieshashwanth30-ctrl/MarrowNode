@@ -1,13 +1,22 @@
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import { z } from 'zod';
+import { PRICING_PLANS } from './plans';
 
 export const MIN_RAZORPAY_AMOUNT_PAISE = 100;
-export const PREMIUM_PLAN_ID = 'premium';
-export const PREMIUM_PLAN_NAME = 'Premium';
-export const PREMIUM_PRICE_INR = 90;
-export const PREMIUM_PRICE_PAISE = 9000;
+export const LIFETIME_PLAN_ID = 'lifetime_5';
+export const LIFETIME_PRICE_PAISE = PRICING_PLANS.lifetime_5.pricePaise; // 99900 (₹999)
+export const STARTER_PRICE_PAISE = PRICING_PLANS.starter_monthly.pricePaise; // 9000 (₹90)
+export const PRO_PRICE_PAISE = PRICING_PLANS.pro_monthly.pricePaise; // 27900 (₹279)
 export const PREMIUM_CURRENCY = 'INR';
+
+// Backward-compatible aliases kept cleanly for tests/legacy callers
+export const PREMIUM_PLAN_ID = LIFETIME_PLAN_ID;
+export const PREMIUM_PLAN_NAME = PRICING_PLANS.lifetime_5.name;
+export const PREMIUM_PRICE_INR = PRICING_PLANS.lifetime_5.priceInr;
+export const PREMIUM_PRICE_PAISE = LIFETIME_PRICE_PAISE;
+
+const planIdCache = new Map<'starter_monthly' | 'pro_monthly', string>();
 
 export class RazorpayConfigError extends Error {
   statusCode: number;
@@ -44,11 +53,24 @@ export const CreateOrderRequestSchema = z.object({
   planName: z.string().trim().max(120).optional(),
 });
 
-export const VerifyPaymentRequestSchema = z.object({
-  razorpay_order_id: z.string().trim().min(1, 'razorpay_order_id is required.'),
-  razorpay_payment_id: z.string().trim().min(1, 'razorpay_payment_id is required.'),
-  razorpay_signature: z.string().trim().min(1, 'razorpay_signature is required.'),
+export const CreateSubscriptionRequestSchema = z.object({
+  planId: z.enum(['starter_monthly', 'pro_monthly']),
 });
+
+export const VerifyPaymentRequestSchema = z
+  .object({
+    razorpay_order_id: z.string().trim().optional(),
+    razorpay_subscription_id: z.string().trim().optional(),
+    razorpay_payment_id: z.string().trim().min(1, 'razorpay_payment_id is required.'),
+    razorpay_signature: z.string().trim().min(1, 'razorpay_signature is required.'),
+  })
+  .refine(
+    (data) => Boolean(data.razorpay_order_id || data.razorpay_subscription_id),
+    {
+      message: 'Either razorpay_order_id or razorpay_subscription_id is required.',
+      path: ['razorpay_order_id'],
+    }
+  );
 
 export interface GatewayPaymentEntity {
   id: string;
@@ -58,6 +80,17 @@ export interface GatewayPaymentEntity {
   status: string; // created | authorized | captured | refunded | failed
   error_description?: string | null;
   error_reason?: string | null;
+}
+
+export interface GatewaySubscriptionEntity {
+  id: string;
+  plan_id: string;
+  status: string;
+  customer_id: string | null;
+  current_start: number | null;
+  current_end: number | null;
+  ended_at: number | null;
+  short_url: string | null;
 }
 
 /**
@@ -102,7 +135,7 @@ export function buildOrderReceipt(customReceipt?: string): string {
 }
 
 /**
- * Computes Razorpay Standard Checkout HMAC-SHA256 signature for:
+ * Computes Razorpay Standard Checkout HMAC-SHA256 signature for One-Time Orders:
  *   HMAC-SHA256(order_id + "|" + payment_id, KEY_SECRET)
  */
 export function computeRazorpaySignature(
@@ -117,7 +150,31 @@ export function computeRazorpaySignature(
 }
 
 /**
- * Verifies a Razorpay Checkout payment signature using timing-safe comparison.
+ * Computes Razorpay Subscription Checkout HMAC-SHA256 signature:
+ *   HMAC-SHA256(payment_id + "|" + subscription_id, KEY_SECRET)
+ */
+export function computeRazorpaySubscriptionSignature(
+  paymentId: string,
+  subscriptionId: string,
+  keySecret: string
+): string {
+  return crypto
+    .createHmac('sha256', keySecret)
+    .update(`${paymentId}|${subscriptionId}`)
+    .digest('hex');
+}
+
+function timingSafeHexMatch(expected: string, provided: string): boolean {
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  if (expectedBuf.length !== providedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
+/**
+ * Verifies a Razorpay One-Time Order Checkout payment signature using timing-safe comparison.
  */
 export function verifyRazorpayPaymentSignature(params: {
   orderId: string;
@@ -139,14 +196,33 @@ export function verifyRazorpayPaymentSignature(params: {
       : getRazorpayServerCredentials().keySecret;
 
   const expected = computeRazorpaySignature(orderId, paymentId, secret);
-  const expectedBuf = Buffer.from(expected, 'utf8');
-  const providedBuf = Buffer.from(signature, 'utf8');
+  return timingSafeHexMatch(expected, signature);
+}
 
-  if (expectedBuf.length !== providedBuf.length) {
+/**
+ * Verifies a Razorpay Recurring Subscription payment signature using timing-safe comparison.
+ */
+export function verifyRazorpaySubscriptionSignature(params: {
+  paymentId: string;
+  subscriptionId: string;
+  signature: string;
+  keySecret?: string;
+}): boolean {
+  const paymentId = params.paymentId.trim();
+  const subscriptionId = params.subscriptionId.trim();
+  const signature = params.signature.trim();
+
+  if (!paymentId || !subscriptionId || !signature) {
     return false;
   }
 
-  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+  const secret =
+    params.keySecret !== undefined
+      ? params.keySecret
+      : getRazorpayServerCredentials().keySecret;
+
+  const expected = computeRazorpaySubscriptionSignature(paymentId, subscriptionId, secret);
+  return timingSafeHexMatch(expected, signature);
 }
 
 /**
@@ -177,14 +253,73 @@ export function verifyRazorpayWebhookSignature(params: {
     .update(params.rawBody)
     .digest('hex');
 
-  const expectedBuf = Buffer.from(expected, 'utf8');
-  const providedBuf = Buffer.from(signature, 'utf8');
+  return timingSafeHexMatch(expected, signature);
+}
 
-  if (expectedBuf.length !== providedBuf.length) {
-    return false;
+/**
+ * Resolves (or lazily creates on Razorpay API) a monthly Razorpay Plan ID for Starter (₹90) or Pro (₹279).
+ */
+export async function ensureRazorpayMonthlyPlanId(
+  tier: 'starter_monthly' | 'pro_monthly'
+): Promise<string> {
+  const envVarName =
+    tier === 'starter_monthly'
+      ? 'RAZORPAY_PLAN_STARTER_MONTHLY'
+      : 'RAZORPAY_PLAN_PRO_MONTHLY';
+  const configured = (process.env[envVarName] || '').trim();
+  if (configured) {
+    return configured;
   }
 
-  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+  const cached = planIdCache.get(tier);
+  if (cached) {
+    return cached;
+  }
+
+  const planSpec = PRICING_PLANS[tier];
+  const razorpay = createRazorpayClient();
+
+  // Reuse an existing Razorpay plan matching our exact name & amount if present to keep Razorpay dashboard tidy
+  try {
+    const existingList: any = await razorpay.plans.all({ count: 25 });
+    const items: any[] = Array.isArray(existingList?.items) ? existingList.items : [];
+    const matched = items.find(
+      (p) =>
+        p?.period === 'monthly' &&
+        Number(p?.interval) === 1 &&
+        Number(p?.item?.amount) === planSpec.pricePaise &&
+        String(p?.item?.currency || '').toUpperCase() === 'INR' &&
+        String(p?.item?.name || '').includes(planSpec.name)
+    );
+    if (matched?.id) {
+      planIdCache.set(tier, String(matched.id));
+      return String(matched.id);
+    }
+  } catch {
+    // Proceed cleanly to plans.create
+  }
+
+  const created: any = await razorpay.plans.create({
+    period: 'monthly',
+    interval: 1,
+    item: {
+      name: `MarrowNode ${planSpec.name}`,
+      amount: planSpec.pricePaise,
+      currency: 'INR',
+      description: planSpec.tagline,
+    },
+    notes: {
+      planTier: tier,
+      repoLimit: String(planSpec.repoLimit),
+    },
+  });
+
+  if (!created?.id) {
+    throw new Error(`Failed to provision Razorpay plan for ${tier}.`);
+  }
+
+  planIdCache.set(tier, String(created.id));
+  return String(created.id);
 }
 
 /**
@@ -252,6 +387,50 @@ export async function fetchOrderPaymentsFromGateway(
 }
 
 /**
+ * Fetches live Razorpay Subscription details from Razorpay API.
+ */
+export async function fetchSubscriptionFromGateway(
+  subscriptionId: string
+): Promise<GatewaySubscriptionEntity> {
+  const razorpay = createRazorpayClient();
+  const raw: any = await razorpay.subscriptions.fetch(subscriptionId);
+  return {
+    id: String(raw?.id || subscriptionId),
+    plan_id: String(raw?.plan_id || ''),
+    status: String(raw?.status || 'created'),
+    customer_id: raw?.customer_id ? String(raw.customer_id) : null,
+    current_start: typeof raw?.current_start === 'number' ? raw.current_start : null,
+    current_end: typeof raw?.current_end === 'number' ? raw.current_end : null,
+    ended_at: typeof raw?.ended_at === 'number' ? raw.ended_at : null,
+    short_url: raw?.short_url ? String(raw.short_url) : null,
+  };
+}
+
+/**
+ * Cancels a Razorpay Subscription cleanly (by default at end of current paid cycle).
+ */
+export async function cancelSubscriptionOnGateway(
+  subscriptionId: string,
+  cancelAtCycleEnd = true
+): Promise<GatewaySubscriptionEntity> {
+  const razorpay = createRazorpayClient();
+  const raw: any = await razorpay.subscriptions.cancel(
+    subscriptionId,
+    cancelAtCycleEnd ? 1 : 0
+  );
+  return {
+    id: String(raw?.id || subscriptionId),
+    plan_id: String(raw?.plan_id || ''),
+    status: String(raw?.status || 'cancelled'),
+    customer_id: raw?.customer_id ? String(raw.customer_id) : null,
+    current_start: typeof raw?.current_start === 'number' ? raw.current_start : null,
+    current_end: typeof raw?.current_end === 'number' ? raw.current_end : null,
+    ended_at: typeof raw?.ended_at === 'number' ? raw.ended_at : null,
+    short_url: raw?.short_url ? String(raw.short_url) : null,
+  };
+}
+
+/**
  * Maps Razorpay API/SDK errors cleanly to HTTP status codes (401 for auth failures, 500 for API errors)
  * without exposing secret credentials or internal stack traces.
  */
@@ -284,6 +463,6 @@ export function classifyRazorpayError(error: unknown): { statusCode: number; mes
 
   return {
     statusCode: 500,
-    message: 'Unable to communicate with Razorpay order service. Please try again.',
+    message: 'Unable to communicate with Razorpay service. Please try again.',
   };
 }

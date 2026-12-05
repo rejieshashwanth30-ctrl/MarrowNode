@@ -4,9 +4,10 @@ import type { AnalysisStatus } from '@prisma/client';
 import { telemetry } from '@/lib/observability/timing';
 import { invalidateProjectContextCache } from '@/lib/services/project-context';
 import {
+  assertAndRecordRepoDisconnect,
   assertCanConnectRepository,
   assertProjectUnlocked,
-  getUserRepositoryAccessSnapshot,
+  getUserRepoEntitlements,
 } from '@/lib/payments/entitlements';
 
 export interface CreateProjectInput {
@@ -47,7 +48,7 @@ export async function listUserProjects() {
       },
       orderBy: [{ isActive: 'desc' }, { updatedAt: 'desc' }],
     }),
-    getUserRepositoryAccessSnapshot(profile.id),
+    getUserRepoEntitlements(profile.id),
   ]);
 
   return projects.map((proj) => {
@@ -56,6 +57,13 @@ export async function listUserProjects() {
       ...proj,
       slotNumber: slot?.slotNumber ?? 1,
       isLocked: slot?.isLocked ?? false,
+      repoStatus: slot?.status ?? 'active',
+      accessSource: slot?.accessSource ?? 'free_slot',
+      accessType: slot?.accessType ?? 'standard',
+      isLifetimeLocked: slot?.isLifetimeLocked ?? false,
+      withinGracePeriod: slot?.withinGracePeriod ?? false,
+      isPermanentlyLocked: slot?.isPermanentlyLocked ?? false,
+      gracePeriodEndsAt: slot?.gracePeriodEndsAt ?? null,
     };
   });
 }
@@ -67,7 +75,7 @@ export async function listUserProjects() {
 export async function getActiveUserProject() {
   const profile = await getOrCreateCurrentProfile();
 
-  const snapshot = await getUserRepositoryAccessSnapshot(profile.id);
+  const snapshot = await getUserRepoEntitlements(profile.id);
   const unlockedIds = new Set(
     Array.from(snapshot.projectSlotMap.entries())
       .filter(([, slot]) => !slot.isLocked)
@@ -280,7 +288,7 @@ export async function updateProject(
 }
 
 /**
- * Delete a project with ownership check.
+ * Delete a project with ownership check, lifetime permanent-lock guard, and 30-day anti-abuse swap check.
  */
 export async function deleteProject(projectId: string) {
   const profile = await getOrCreateCurrentProfile();
@@ -292,6 +300,8 @@ export async function deleteProject(projectId: string) {
   if (!existing) {
     throw new AuthError('Project not found or unauthorized', 404);
   }
+
+  await assertAndRecordRepoDisconnect(profile.id, projectId);
 
   return prisma.project.delete({
     where: { id: projectId },

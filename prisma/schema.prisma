@@ -31,24 +31,31 @@ enum AnalysisStatus {
 // Anchored by supabaseUserId to the authenticated Supabase user
 // -------------------------------------------------------------
 model User {
-  id                 String            @id @default(cuid())
-  supabaseUserId     String            @unique
-  email              String            @unique
-  displayName        String?
-  avatarUrl          String?
-  planType           String            @default("FREE")
-  isPremium          Boolean           @default(false)
-  repositoryLimit    Int               @default(1)
-  premiumPurchasedAt DateTime?
-  premiumOrderId     String?
-  premiumPaymentId   String?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
+  id                         String            @id @default(cuid())
+  supabaseUserId             String            @unique
+  email                      String            @unique
+  displayName                String?
+  avatarUrl                  String?
+  planTier                   String            @default("free") // free | starter_monthly | pro_monthly | lifetime_5
+  subscriptionStatus         String            @default("none") // active | past_due | canceled | none
+  currentPeriodEnd           DateTime?
+  lifetimeSlotsTotal         Int               @default(0)
+  paymentProviderCustomerId  String?
+  subscriptionId             String?
+  planType                   String            @default("FREE")
+  isPremium                  Boolean           @default(false)
+  repositoryLimit            Int               @default(1)
+  premiumPurchasedAt         DateTime?
+  premiumOrderId             String?
+  premiumPaymentId           String?
+  createdAt                  DateTime          @default(now())
+  updatedAt                  DateTime          @updatedAt
 
   githubConnection GitHubConnection?
   projects         Project[]
   mcpTokens        McpToken[]
   paymentOrders    PaymentOrder[]
+  repoSwapEvents   RepoSwapEvent[]
 
   @@map("users")
   @@schema("marrownode")
@@ -136,6 +143,11 @@ model Repository {
   stars            Int       @default(0)
   isFork           Boolean   @default(false)
   lastSyncedAt     DateTime?
+  status           String    @default("active") // active | frozen
+  accessSource     String    @default("free_slot") // free_slot | subscription_slot | lifetime_slot
+  accessType       String    @default("standard") // standard | lifetime
+  isLifetimeLocked Boolean   @default(false)
+  lockedAt         DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -144,6 +156,7 @@ model Repository {
   astCaches         AstFileCache[]
 
   @@index([githubRepoId])
+  @@index([status])
   @@map("repositories")
   @@schema("marrownode")
 }
@@ -381,6 +394,7 @@ model PaymentOrder {
   userId             String?
   user               User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   orderId            String    @unique
+  subscriptionId     String?
   receipt            String
   amount             Int
   currency           String    @default("INR")
@@ -400,6 +414,7 @@ model PaymentOrder {
   updatedAt          DateTime  @updatedAt
 
   @@index([userId, createdAt])
+  @@index([subscriptionId])
   @@index([status, createdAt])
   @@map("payment_orders")
   @@schema("marrownode")
@@ -422,5 +437,23 @@ model PaymentWebhookEvent {
   @@index([orderId])
   @@index([paymentId])
   @@map("payment_webhook_events")
+  @@schema("marrownode")
+}
+
+// -------------------------------------------------------------
+// REPOSITORY SLOT SWAP & DISCONNECT AUDIT LOG (Anti-Abuse)
+// Enforces rolling 30-day swap limits on Starter/Lifetime plans
+// -------------------------------------------------------------
+model RepoSwapEvent {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId    String?
+  repoFullName String
+  action       String   @default("disconnect") // disconnect | swap | freeze_swap
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("repo_swap_events")
   @@schema("marrownode")
 }

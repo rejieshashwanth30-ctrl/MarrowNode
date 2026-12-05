@@ -45,7 +45,13 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
   } catch (error: any) {
     const status = error.statusCode || 404;
     return NextResponse.json(
-      { error: error?.message || 'Failed to delete project' },
+      {
+        error: error?.message || 'Failed to delete project',
+        ...(error?.code ? { code: error.code } : {}),
+        ...(typeof error?.upgradeRequired === 'boolean'
+          ? { upgradeRequired: error.upgradeRequired }
+          : {}),
+      },
       { status }
     );
   }

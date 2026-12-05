@@ -3,24 +3,23 @@ import { getCurrentUser, getOrCreateCurrentProfile } from '@/lib/auth';
 import { ensureMarrowNodeSchema } from '@/lib/db/init';
 import { prisma } from '@/lib/prisma';
 import {
+  LIFETIME_PLAN_ID,
+  LIFETIME_PRICE_PAISE,
   PREMIUM_CURRENCY,
-  PREMIUM_PLAN_ID,
-  PREMIUM_PLAN_NAME,
-  PREMIUM_PRICE_PAISE,
   buildOrderReceipt,
   classifyRazorpayError,
   CreateOrderRequestSchema,
   createRazorpayClient,
 } from '@/lib/payments/razorpay';
+import { PRICING_PLANS } from '@/lib/payments/plans';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * POST /api/create-order
- * Creates a Razorpay order via POST https://api.razorpay.com/v1/orders.
- * - For `planId === 'premium'`: requires authentication, prevents duplicate purchase
- *   if already Premium, enforces exact ₹90 (9000 paise) INR one-time amount, and binds userId.
- * - For custom/test payments (`planId !== 'premium'`): keeps >= 100 paise (e.g. ₹10) flow working.
+ * Creates a Razorpay One-Time Order via POST https://api.razorpay.com/v1/orders.
+ * - `planId === 'lifetime_5'`: ₹999 (99900 paise) one-time Founder Lifetime Deal (up to 5 lifetime repos).
+ * - `planId === 'custom'` (or unspecified): preserves existing >= 100 paise (e.g. ₹10) test payment flow.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -41,44 +40,53 @@ export async function POST(request: NextRequest) {
     }
 
     const { amount, currency, planId, planName } = parsed.data;
-    const isPremiumUpgrade = planId === PREMIUM_PLAN_ID;
+    const isLifetimePurchase = planId === LIFETIME_PLAN_ID;
+
+    if (planId === 'starter_monthly' || planId === 'pro_monthly') {
+      return NextResponse.json(
+        { error: 'Monthly subscriptions must use POST /api/create-subscription.' },
+        { status: 400 }
+      );
+    }
 
     const supabaseUser = await getCurrentUser();
     const profile = supabaseUser
       ? await getOrCreateCurrentProfile(supabaseUser).catch(() => null)
       : null;
 
-    if (isPremiumUpgrade) {
+    if (isLifetimePurchase) {
       if (!profile) {
         return NextResponse.json(
-          { error: 'Please sign in before upgrading to Premium.' },
+          { error: 'Please sign in before purchasing the Founder Lifetime Deal.' },
           { status: 401 }
         );
       }
 
-      if (profile.isPremium) {
+      if (profile.lifetimeSlotsTotal >= 5) {
         return NextResponse.json(
           {
-            error: 'Your account already has active lifetime Premium access (5 repositories unlocked).',
-            alreadyPremium: true,
+            error: 'Your account already owns the 5-Repository Founder Lifetime Deal.',
+            alreadyLifetime: true,
           },
           { status: 409 }
         );
       }
 
-      if (amount !== PREMIUM_PRICE_PAISE || currency !== PREMIUM_CURRENCY) {
+      if (amount !== LIFETIME_PRICE_PAISE || currency !== PREMIUM_CURRENCY) {
         return NextResponse.json(
-          { error: 'Premium plan is a fixed one-time payment of INR 90 (9000 paise).' },
+          {
+            error: `Founder Lifetime Deal is a fixed one-time payment of INR ${PRICING_PLANS.lifetime_5.priceInr} (${LIFETIME_PRICE_PAISE} paise).`,
+          },
           { status: 400 }
         );
       }
     }
 
-    const effectiveAmount = isPremiumUpgrade ? PREMIUM_PRICE_PAISE : amount;
-    const effectiveCurrency = isPremiumUpgrade ? PREMIUM_CURRENCY : currency;
-    const effectivePlanId = isPremiumUpgrade ? PREMIUM_PLAN_ID : planId || 'custom';
-    const effectivePlanName = isPremiumUpgrade
-      ? PREMIUM_PLAN_NAME
+    const effectiveAmount = isLifetimePurchase ? LIFETIME_PRICE_PAISE : amount;
+    const effectiveCurrency = isLifetimePurchase ? PREMIUM_CURRENCY : currency;
+    const effectivePlanId = isLifetimePurchase ? LIFETIME_PLAN_ID : planId || 'custom';
+    const effectivePlanName = isLifetimePurchase
+      ? PRICING_PLANS.lifetime_5.name
       : planName || 'MarrowNode Test Payment';
     const receipt = buildOrderReceipt(parsed.data.receipt);
 

@@ -49,6 +49,10 @@ export interface RepositoryItem {
   alreadyConnected?: boolean;
   slotNumber?: number | null;
   isLockedForConnect?: boolean;
+  repoStatus?: 'active' | 'frozen' | null;
+  accessSource?: string | null;
+  accessType?: string | null;
+  isLifetimeLocked?: boolean;
 }
 
 interface RepositorySelectorProps {
@@ -94,6 +98,7 @@ export function RepositorySelector({
 
   // Selection & Connect state
   const [selectedRepo, setSelectedRepo] = useState<RepositoryItem | null>(null);
+  const [confirmLifetimeLock, setConfirmLifetimeLock] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [connectUpgradeRequired, setConnectUpgradeRequired] = useState(false);
@@ -274,18 +279,20 @@ export function RepositorySelector({
     }
   };
 
-  const isPremium = Boolean(entitlement?.isPremium);
-  const connectedCount = entitlement?.connectedCount ?? 0;
-  const repoLimit = entitlement?.repositoryLimit ?? (isPremium ? 5 : 1);
-  const remainingSlots = entitlement?.remainingSlots ?? Math.max(0, repoLimit - connectedCount);
-  const isAtFreeLimit = Boolean(entitlement && !isPremium && remainingSlots <= 0);
-  const isAtPremiumCap = Boolean(entitlement && isPremium && remainingSlots <= 0);
-  const showUpgradePromptForSelected = Boolean(
+  const tier = entitlement?.planTier || 'free';
+  const activeReposCount = entitlement?.activeReposCount ?? entitlement?.connectedCount ?? 0;
+  const repoLimit = entitlement?.allowedRepoLimit ?? entitlement?.repositoryLimit ?? 1;
+  const remainingSlots = entitlement?.remainingSlots ?? Math.max(0, repoLimit - activeReposCount);
+  const isAtFreeLimit = Boolean(entitlement && tier === 'free' && remainingSlots <= 0);
+  const isAtPaidLimit = Boolean(entitlement && tier !== 'free' && remainingSlots <= 0);
+  const needsLifetimeConfirmation = Boolean(
     selectedRepo &&
-      (connectUpgradeRequired || (!isPremium && selectedRepo.isLockedForConnect))
+      tier === 'lifetime_5' &&
+      !selectedRepo.alreadyConnected &&
+      !selectedRepo.isLockedForConnect
   );
-  const showPremiumFullCapNotice = Boolean(
-    selectedRepo && isPremium && selectedRepo.isLockedForConnect
+  const showUpgradePromptForSelected = Boolean(
+    selectedRepo && (connectUpgradeRequired || selectedRepo.isLockedForConnect)
   );
 
   return (
@@ -348,7 +355,7 @@ export function RepositorySelector({
       <CardContent className="p-4 sm:p-6 space-y-4 font-sans">
         {/* Plan Status / Upgrade Banner */}
         {entitlement && (
-          isPremium ? (
+          tier !== 'free' ? (
             <div className="rounded-xl border border-forest/35 bg-forest/8 dark:bg-[#15241B] dark:border-[#2D523B] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
               <div className="flex items-start sm:items-center gap-2.5 min-w-0">
                 <div className="w-7 h-7 rounded-md bg-forest/15 border border-forest/30 flex items-center justify-center text-forest dark:bg-[#1E3A29] dark:border-[#3A6A4C] dark:text-[#86EFAC] shrink-0">
@@ -357,46 +364,55 @@ export function RepositorySelector({
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-text-primary dark:text-white">
-                      Premium Active
+                      {entitlement.planName}
                     </span>
                     <Badge variant="success" size="xs" className="font-mono">
-                      {connectedCount}/5 repositories connected
+                      {tier === 'lifetime_5'
+                        ? `${entitlement.lifetimeSlotsUsed}/5 Lifetime Repos locked`
+                        : `${activeReposCount}/${repoLimit} Active Repos used`}
                     </Badge>
                   </div>
-                  {isAtPremiumCap ? (
-                    <p className="text-[11px] text-text-secondary dark:text-[#A8B7AE]">
-                      All 5 repository slots are filled. Open a connected project below or remove one in Dashboard to connect another.
-                    </p>
-                  ) : (
-                    <p className="text-[11px] text-text-secondary dark:text-[#A8B7AE]">
-                      {remainingSlots} unlocked {remainingSlots === 1 ? 'slot' : 'slots'} available on your lifetime license.
-                    </p>
-                  )}
+                  <p className="text-[11px] text-text-secondary dark:text-[#A8B7AE]">
+                    {isAtPaidLimit
+                      ? `All ${repoLimit} active slots are in use. Upgrade tier to add more concurrent repositories.`
+                      : `${remainingSlots} unlocked ${remainingSlots === 1 ? 'slot' : 'slots'} available (${entitlement.swapsRemaining30Days}/${entitlement.swapsLimit30Days} swaps left in 30d).`}
+                  </p>
                 </div>
               </div>
-              <Badge variant="forest" size="xs" className="self-start sm:self-center shrink-0">
-                Lifetime Access
-              </Badge>
+              {isAtPaidLimit && tier !== 'pro_monthly' && onUpgradeClick ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={handleTriggerUpgrade}
+                  className="text-xs h-8 shrink-0"
+                >
+                  Upgrade Plan
+                </Button>
+              ) : (
+                <Badge variant="forest" size="xs" className="self-start sm:self-center shrink-0">
+                  {tier === 'lifetime_5' ? 'Lifetime Access' : 'Subscription Active'}
+                </Badge>
+              )}
             </div>
           ) : isAtFreeLimit && onUpgradeClick ? (
-            /* Free Limit Reached: High-Value SaaS Upgrade Promotion Card */
             <div className="rounded-xl border border-forest/40 bg-gradient-to-br from-forest/8 via-surface to-surface dark:from-[#1A2920] dark:via-[#141C17] dark:to-[#121814] dark:border-[#385E46] p-4 shadow-sm space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <Badge variant="neutral" size="xs" className="font-mono">
                       <Lock className="w-2.5 h-2.5 text-copper" />
-                      Free Plan · {Math.min(connectedCount, 1)}/1 Repo Used
+                      Free Plan · {activeReposCount}/1 Active Repo
                     </Badge>
                     <Badge variant="forest" size="xs">
-                      ₹90 One-Time · Lifetime
+                      From ₹90/mo or ₹999 Lifetime
                     </Badge>
                   </div>
                   <h3 className="text-sm font-bold text-text-primary dark:text-white">
-                    Unlock up to 5 Repositories with MarrowNode Premium
+                    Repository Limit Reached — Upgrade to Add More
                   </h3>
                   <p className="text-xs text-text-secondary dark:text-[#A9B5AD] leading-relaxed">
-                    Your free plan includes 1 repository. Pay ₹90 once to permanently unlock slots 2–5 with no recurring fees.
+                    Free accounts allow 1 active repository. Upgrade to Starter (₹90/mo · 3 repos), Pro (₹279/mo · 15 repos), or Founder Lifetime (₹999 one-time · 5 repos forever).
                   </p>
                 </div>
 
@@ -406,27 +422,12 @@ export function RepositorySelector({
                     variant="primary"
                     size="md"
                     onClick={handleTriggerUpgrade}
-                    className="w-full sm:w-auto h-10 px-4 text-xs font-semibold rounded-lg bg-charcoal text-white dark:bg-[#2E6F4E] dark:hover:bg-[#37825C] dark:border-[#4B9B72] shadow-xs hover:-translate-y-[1px] active:translate-y-0 transition-all gap-1.5 shrink-0"
+                    className="w-full sm:w-auto h-10 px-4 text-xs font-semibold rounded-lg bg-charcoal text-white dark:bg-[#2E6F4E] dark:hover:bg-[#37825C] dark:border-[#4B9B72] shadow-xs gap-1.5 shrink-0"
                   >
                     <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>Upgrade to Premium — ₹90</span>
+                    <span>View Upgrade Plans</span>
                   </Button>
                 )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border/60 dark:border-[#24342A] text-[11px]">
-                <div className="flex items-center gap-1.5 text-text-secondary dark:text-[#C6CDC7]">
-                  <Unlock className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
-                  <span>Free: 1 · Premium: 5 repos</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-text-secondary dark:text-[#C6CDC7]">
-                  <InfinityIcon className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
-                  <span>Lifetime access · ₹90 once</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-text-secondary dark:text-[#C6CDC7]">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
-                  <span>No subscription or expiry</span>
-                </div>
               </div>
             </div>
           ) : (
@@ -435,9 +436,9 @@ export function RepositorySelector({
                 <Unlock className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
                 <span>
                   <strong className="text-text-primary dark:text-white">
-                    Free Plan ({connectedCount}/1 repository access):
+                    Free Plan ({activeReposCount}/1 active repo):
                   </strong>{' '}
-                  Connect 1 repository free, or upgrade anytime for ₹90 one-time to unlock 5.
+                  Connect 1 repository free, or scale up anytime (Starter ₹90/mo · Pro ₹279/mo · Lifetime ₹999).
                 </span>
               </div>
               {onUpgradeClick && (
@@ -446,7 +447,7 @@ export function RepositorySelector({
                   onClick={handleTriggerUpgrade}
                   className="text-xs font-semibold text-forest dark:text-[#86EFAC] hover:underline shrink-0"
                 >
-                  Upgrade ₹90 →
+                  View Plans →
                 </button>
               )}
             </div>
@@ -496,6 +497,7 @@ export function RepositorySelector({
                 size="sm"
                 onClick={() => {
                   setSelectedRepo(null);
+                  setConfirmLifetimeLock(false);
                   setConnectError(null);
                   setConnectUpgradeRequired(false);
                 }}
@@ -545,7 +547,7 @@ export function RepositorySelector({
               </a>
             </div>
 
-            {/* Action Area: Clean Upgrade Card for Free Lock vs Premium Cap Info vs Connect CTA */}
+            {/* Action Area: Upgrade / Unfreeze vs Lifetime Slot Lock Notice vs Connect CTA */}
             {showUpgradePromptForSelected ? (
               <div className="rounded-xl border border-forest/45 bg-gradient-to-b from-forest/8 to-surface dark:from-[#1A2920] dark:to-[#121914] dark:border-[#396248] p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -556,44 +558,34 @@ export function RepositorySelector({
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-bold text-text-primary dark:text-white">
-                          Repository Locked on Free Plan
+                          {selectedRepo.repoStatus === 'frozen'
+                            ? 'Repository Frozen on Current Plan'
+                            : `Repository Limit Reached (${activeReposCount}/${repoLimit})`}
                         </span>
-                        <Badge variant="forest" size="xs">
-                          1/1 Free Limit Used
+                        <Badge variant="copper" size="xs">
+                          Upgrade Required
                         </Badge>
                       </div>
                       <p className="text-xs text-text-secondary dark:text-[#AEBBB3] leading-relaxed">
                         {connectError ||
-                          'Unlock this repository and up to 5 total repositories permanently with a single ₹90 payment — no monthly subscription.'}
+                          'Choose Starter Monthly (₹90/mo · 3 repos), Pro Monthly (₹279/mo · 15 repos), or Founder Lifetime (₹999 one-time · 5 repos) to unlock more active repositories.'}
                       </p>
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 sm:text-right pl-12 sm:pl-0">
-                    <div className="text-xl font-extrabold text-text-primary dark:text-white font-mono leading-none">
-                      ₹90
-                    </div>
-                    <div className="text-[11px] text-text-muted mt-1">
-                      One-time · Lifetime
                     </div>
                   </div>
                 </div>
 
-                {/* Quick Plan Comparison */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div className="p-2.5 rounded-lg bg-surface/80 border border-border dark:bg-[#141C17] dark:border-[#243128] flex items-center justify-between gap-2">
-                    <span className="text-text-muted">Free Plan</span>
-                    <span className="font-medium text-text-secondary dark:text-[#C6CDC7]">
-                      1 repository (2–5 locked)
-                    </span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <div className="p-2.5 rounded-lg bg-surface/80 border border-border dark:bg-[#141C17] dark:border-[#243128]">
+                    <div className="font-semibold text-text-primary dark:text-white">Starter · ₹90/mo</div>
+                    <div className="text-[11px] text-text-muted">Up to 3 active repos</div>
                   </div>
-                  <div className="p-2.5 rounded-lg bg-forest/10 border border-forest/30 dark:bg-[#17281E] dark:border-[#345C42] flex items-center justify-between gap-2">
-                    <span className="font-semibold text-forest dark:text-[#86EFAC]">
-                      Premium Plan
-                    </span>
-                    <span className="font-semibold text-text-primary dark:text-white">
-                      Up to 5 repos · Lifetime
-                    </span>
+                  <div className="p-2.5 rounded-lg bg-forest/10 border border-forest/30 dark:bg-[#17281E] dark:border-[#345C42]">
+                    <div className="font-semibold text-forest dark:text-[#86EFAC]">Pro · ₹279/mo</div>
+                    <div className="text-[11px] text-text-muted">Up to 15 active repos</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-copper/10 border border-copper/30 dark:bg-[#1E1914] dark:border-[#5D3F30]">
+                    <div className="font-semibold text-copper dark:text-[#E69E7B]">Lifetime · ₹999</div>
+                    <div className="text-[11px] text-text-muted">5 repos forever</div>
                   </div>
                 </div>
 
@@ -609,28 +601,40 @@ export function RepositorySelector({
                       variant="primary"
                       size="lg"
                       onClick={handleTriggerUpgrade}
-                      className="w-full sm:w-auto h-10 px-5 text-xs sm:text-sm font-semibold rounded-lg bg-charcoal text-white dark:bg-[#2E6F4E] dark:hover:bg-[#37825C] dark:border-[#4B9B72] shadow-sm hover:-translate-y-[1px] active:translate-y-0 transition-all gap-2 shrink-0"
+                      className="w-full sm:w-auto h-10 px-5 text-xs sm:text-sm font-semibold rounded-lg bg-charcoal text-white dark:bg-[#2E6F4E] dark:hover:bg-[#37825C] dark:border-[#4B9B72] gap-2 shrink-0"
                     >
                       <Sparkles className="w-4 h-4 shrink-0" />
-                      <span>Upgrade to Premium — ₹90</span>
+                      <span>
+                        {selectedRepo.repoStatus === 'frozen' ? 'Upgrade to Unfreeze' : 'Upgrade Plan'}
+                      </span>
                       <ArrowRight className="w-4 h-4 shrink-0" />
                     </Button>
                   )}
                 </div>
               </div>
-            ) : showPremiumFullCapNotice ? (
-              <div className="rounded-xl border border-border bg-surface dark:bg-[#141C17] dark:border-[#28362D] p-4 space-y-2.5 text-xs">
-                <div className="flex items-center gap-2 font-semibold text-text-primary dark:text-white">
-                  <Crown className="w-4 h-4 text-forest dark:text-[#86EFAC] shrink-0" />
-                  <span>All 5 Premium Repository Slots Are Connected ({connectedCount}/5)</span>
-                </div>
-                <p className="text-text-muted leading-relaxed">
-                  {connectError ||
-                    'Your Premium license includes up to 5 concurrent repositories. Select one of your already-connected repositories to switch, or delete an existing project in Dashboard to add this one.'}
-                </p>
-              </div>
             ) : (
               <>
+                {needsLifetimeConfirmation && (
+                  <div className="rounded-xl border border-copper/35 bg-copper/8 dark:bg-[#211A14] dark:border-[#5D3F30] p-3.5 space-y-2.5 text-xs">
+                    <div className="flex items-start gap-2 text-text-primary dark:text-white font-semibold">
+                      <Crown className="w-4 h-4 text-copper shrink-0 mt-0.5" />
+                      <span>Lifetime Slot Lock Notice ({entitlement?.lifetimeSlotsUsed ?? 0}/5 used)</span>
+                    </div>
+                    <p className="text-[11px] text-text-secondary dark:text-[#DFCBB9] leading-relaxed">
+                      Attaching <strong>{selectedRepo.fullName}</strong> uses 1 of your 5 Lifetime repository slots. You get a <strong>24-hour grace period</strong> to disconnect or swap if needed; after 24 hours this repository locks permanently to preserve lifetime validity.
+                    </p>
+                    <label className="flex items-start gap-2 cursor-pointer text-[11px] text-text-primary dark:text-white">
+                      <input
+                        type="checkbox"
+                        checked={confirmLifetimeLock}
+                        onChange={(e) => setConfirmLifetimeLock(e.target.checked)}
+                        className="mt-0.5 accent-forest shrink-0"
+                      />
+                      <span>I understand this repository will lock into my Lifetime slot after 24 hours.</span>
+                    </label>
+                  </div>
+                )}
+
                 {connectError && (
                   <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0" />
@@ -645,11 +649,14 @@ export function RepositorySelector({
                     size="lg"
                     onClick={handleConnectRepository}
                     loading={isConnecting}
-                    className="w-full sm:w-auto h-10 px-5 text-xs sm:text-sm font-semibold rounded-lg dark:bg-[#2E6F4E] dark:hover:bg-[#37825C] dark:border-[#4B9B72] hover:-translate-y-[1px] active:translate-y-0 transition-all gap-2"
+                    disabled={needsLifetimeConfirmation && !confirmLifetimeLock}
+                    className="w-full sm:w-auto h-10 px-5 text-xs sm:text-sm font-semibold rounded-lg dark:bg-[#2E6F4E] dark:hover:bg-[#37825C] dark:border-[#4B9B72] gap-2"
                   >
                     <span>
                       {isConnecting
                         ? 'Connecting repository…'
+                        : needsLifetimeConfirmation
+                        ? 'Attach to Lifetime Slot'
                         : selectedRepo.alreadyConnected
                         ? 'Open Repository in MarrowNode'
                         : 'Add to MarrowNode'}
@@ -780,6 +787,7 @@ export function RepositorySelector({
                     onClick={() => {
                       setConnectError(null);
                       setConnectUpgradeRequired(false);
+                      setConfirmLifetimeLock(false);
                       setSelectedRepo(repo);
                     }}
                     className={`p-3 sm:p-3.5 rounded-xl border cursor-pointer transition-all duration-150 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 group min-w-0 ${
@@ -812,15 +820,22 @@ export function RepositorySelector({
                           </Badge>
                         )}
 
-                        {repo.alreadyConnected && !repo.isLockedForConnect && (
+                        {repo.alreadyConnected && repo.repoStatus !== 'frozen' && (
                           <Badge variant="success" size="xs" className="gap-0.5">
-                            <CheckCircle2 className="w-2.5 h-2.5" /> Connected (Repo {repo.slotNumber})
+                            <CheckCircle2 className="w-2.5 h-2.5" />{' '}
+                            {repo.accessSource === 'lifetime_slot' ? 'Lifetime' : `Active (${repo.slotNumber})`}
                           </Badge>
                         )}
 
-                        {repo.isLockedForConnect && !isPremium && (
+                        {repo.repoStatus === 'frozen' && (
                           <Badge variant="copper" size="xs" className="gap-1">
-                            <Lock className="w-2.5 h-2.5" /> Premium
+                            <Lock className="w-2.5 h-2.5" /> Frozen
+                          </Badge>
+                        )}
+
+                        {repo.isLockedForConnect && repo.repoStatus !== 'frozen' && (
+                          <Badge variant="copper" size="xs" className="gap-1">
+                            <Lock className="w-2.5 h-2.5" /> Upgrade
                           </Badge>
                         )}
                       </div>
@@ -855,18 +870,23 @@ export function RepositorySelector({
 
                     <Button
                       type="button"
-                      variant={repo.isLockedForConnect && !isPremium ? 'outline' : 'secondary'}
+                      variant={repo.isLockedForConnect ? 'outline' : 'secondary'}
                       size="sm"
                       className={`w-full sm:w-auto h-9 sm:h-8 text-xs font-sans font-medium shrink-0 transition-all ${
-                        repo.isLockedForConnect && !isPremium
+                        repo.isLockedForConnect
                           ? 'text-text-secondary border-border group-hover:border-forest/50 group-hover:text-forest dark:group-hover:text-[#86EFAC]'
                           : 'group-hover:bg-forest group-hover:text-white group-hover:border-forest'
                       }`}
                     >
-                      {repo.isLockedForConnect && !isPremium ? (
+                      {repo.repoStatus === 'frozen' ? (
                         <span className="inline-flex items-center gap-1.5">
                           <Lock className="w-3 h-3 text-copper" />
-                          <span>Unlock</span>
+                          <span>Unfreeze</span>
+                        </span>
+                      ) : repo.isLockedForConnect ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Lock className="w-3 h-3 text-copper" />
+                          <span>Locked</span>
                         </span>
                       ) : (
                         <span>{repo.alreadyConnected ? 'Open' : 'Select'}</span>

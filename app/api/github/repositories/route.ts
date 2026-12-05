@@ -113,7 +113,7 @@ export async function GET(request: NextRequest) {
     }
 
     const accessSnapshot = await getUserRepositoryAccessSnapshot(profile.id);
-    const connectedMap = new Map<string, { slotNumber: number; isLocked: boolean }>();
+    const connectedMap = new Map<string, (typeof accessSnapshot.slots)[number]>();
     for (const proj of accessSnapshot.projects) {
       const slot = accessSnapshot.projectSlotMap.get(proj.id);
       if (!slot) continue;
@@ -152,6 +152,10 @@ export async function GET(request: NextRequest) {
         alreadyConnected,
         slotNumber: existingSlot?.slotNumber ?? null,
         isLockedForConnect,
+        repoStatus: existingSlot?.status ?? null,
+        accessSource: existingSlot?.accessSource ?? null,
+        accessType: existingSlot?.accessType ?? null,
+        isLifetimeLocked: existingSlot?.isLifetimeLocked ?? false,
       };
     });
 

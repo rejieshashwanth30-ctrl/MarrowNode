@@ -83,26 +83,41 @@ import { invalidateProjectContextCache } from '../lib/services/project-context';
 import { NextRequest } from 'next/server';
 import {
   MIN_RAZORPAY_AMOUNT_PAISE,
-  PREMIUM_PRICE_PAISE,
+  LIFETIME_PRICE_PAISE,
   CreateOrderRequestSchema,
   VerifyPaymentRequestSchema,
   RazorpayConfigError,
   computeRazorpaySignature,
+  computeRazorpaySubscriptionSignature,
   verifyRazorpayPaymentSignature,
+  verifyRazorpaySubscriptionSignature,
   verifyRazorpayWebhookSignature,
   classifyRazorpayError,
 } from '../lib/payments/razorpay';
+import {
+  PRICING_PLANS,
+  FREE_REPO_LIMIT,
+  STARTER_MONTHLY_REPO_LIMIT,
+  PRO_MONTHLY_REPO_LIMIT,
+  LIFETIME_5_REPO_LIMIT,
+  MAX_REPO_SWAPS_PER_30_DAYS,
+} from '../lib/payments/plans';
 import {
   RepositoryLimitError,
   PaymentVerificationError,
   assertCanConnectRepository,
   assertProjectUnlocked,
-  getUserRepositoryAccessSnapshot,
+  assignSlotMetadataForNewRepository,
+  assertAndRecordRepoDisconnect,
+  swapActiveFreeRepository,
+  getUserRepoEntitlements,
   verifyAndFinalizeCheckoutPayment,
   processRazorpayWebhook,
   reconcilePendingPaymentsForUser,
 } from '../lib/payments/entitlements';
+import { resolveAuthorizedProjectForMcp } from '../lib/mcp/auth';
 import { POST as createOrderPOST } from '../app/api/create-order/route';
+import { POST as createSubPOST } from '../app/api/create-subscription/route';
 import { POST as verifyPaymentPOST } from '../app/api/verify-payment/route';
 import { ensureMarrowNodeSchema } from '../lib/db/init';
 
@@ -2118,13 +2133,18 @@ test('MarrowNode MCP: Auth, Multi-User Isolation, All 9 Tools, Prompt-Injection 
   const repoBId = `mcp-repo-b-${suffix}`;
 
   try {
-    // 1. Provision isolated Users (with a sensitive GitHub token on User A that must NEVER leak)
+    // 1. Provision isolated Users (Starter active on User A so 2 projects stay active in MCP isolation tests)
     const userA = await prisma.user.create({
       data: {
         id: userAId,
         supabaseUserId: `sb-mcp-a-${suffix}`,
         email: `mcp-a-${suffix}@test.local`,
         displayName: 'MCP User A',
+        planTier: 'starter_monthly',
+        subscriptionStatus: 'active',
+        currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        isPremium: true,
+        repositoryLimit: 3,
         githubConnection: {
           create: {
             githubAccountId: `gh-a-${suffix}`,
@@ -3055,14 +3075,28 @@ test('Razorpay Checkout: Secret hygiene, validation, HMAC-SHA256 verification, l
     assert.equal(orderJson.currency, 'INR');
     createdOrderId = orderJson.order_id;
 
-    // Unauthenticated Premium upgrade create-order must be rejected with 401
-    const unauthPremReq = new NextRequest('http://localhost:3000/api/create-order', {
+    // Unauthenticated Lifetime upgrade create-order must be rejected with 401
+    const unauthLifetimeReq = new NextRequest('http://localhost:3000/api/create-order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount: PREMIUM_PRICE_PAISE, currency: 'INR', planId: 'premium', planName: 'Premium' }),
+      body: JSON.stringify({
+        amount: LIFETIME_PRICE_PAISE,
+        currency: 'INR',
+        planId: 'lifetime_5',
+        planName: 'Founder Lifetime Deal',
+      }),
     });
-    const unauthPremRes = await createOrderPOST(unauthPremReq);
-    assert.equal(unauthPremRes.status, 401, 'Unauthenticated Premium order creation must return 401');
+    const unauthLifetimeRes = await createOrderPOST(unauthLifetimeReq);
+    assert.equal(unauthLifetimeRes.status, 401, 'Unauthenticated Lifetime order creation must return 401');
+
+    // Unauthenticated create-subscription must return 401
+    const unauthSubReq = new NextRequest('http://localhost:3000/api/create-subscription', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ planId: 'starter_monthly' }),
+    });
+    const unauthSubRes = await createSubPOST(unauthSubReq);
+    assert.equal(unauthSubRes.status, 401, 'Unauthenticated Subscription creation must return 401');
 
     // Tampered signature must return 400 and MUST NOT mark order as paid
     const tamperedVerifyReq = new NextRequest('http://localhost:3000/api/verify-payment', {
@@ -3110,9 +3144,9 @@ test('Razorpay Checkout: Secret hygiene, validation, HMAC-SHA256 verification, l
 });
 
 // =========================================================================
-// 16. ONE-TIME ₹90 PREMIUM & 5-REPOSITORY UNLOCK SYSTEM (SCENARIOS 1–12)
+// 16. 4-TIER PRICING, SUBSCRIPTIONS, LIFETIME LOCK, FREEZE & ANTI-ABUSE TESTS
 // =========================================================================
-test('Premium ₹90 One-Time Payment & 5-Repository Unlock: Access control, webhook idempotency, recovery & limits', async () => {
+test('4-Tier Entitlement System: Free (1), Starter (3), Pro (15), Lifetime (5 + 24h lock), Freeze/MCP Guard & 30d Swap Limit', async () => {
   const repoRoot = path.resolve(__dirname, '..', '..');
   const envFile = path.join(repoRoot, '.env');
   if (fs.existsSync(envFile)) {
@@ -3125,168 +3159,299 @@ test('Premium ₹90 One-Time Payment & 5-Repository Unlock: Access control, webh
   }
 
   await ensureMarrowNodeSchema();
+  assert.equal(PRICING_PLANS.free.repoLimit, FREE_REPO_LIMIT);
+  assert.equal(PRICING_PLANS.starter_monthly.repoLimit, STARTER_MONTHLY_REPO_LIMIT);
+  assert.equal(PRICING_PLANS.starter_monthly.priceInr, 90);
+  assert.equal(PRICING_PLANS.pro_monthly.repoLimit, PRO_MONTHLY_REPO_LIMIT);
+  assert.equal(PRICING_PLANS.pro_monthly.priceInr, 279);
+  assert.equal(PRICING_PLANS.lifetime_5.repoLimit, LIFETIME_5_REPO_LIMIT);
+  assert.equal(PRICING_PLANS.lifetime_5.priceInr, 999);
+  assert.equal(MAX_REPO_SWAPS_PER_30_DAYS, 2);
+
+  // Verify Subscription HMAC-SHA256(payment_id + "|" + subscription_id)
+  const subSig = computeRazorpaySubscriptionSignature('pay_sub_1', 'sub_test_1', 'sec_123');
+  assert.equal(
+    verifyRazorpaySubscriptionSignature({
+      paymentId: 'pay_sub_1',
+      subscriptionId: 'sub_test_1',
+      signature: subSig,
+      keySecret: 'sec_123',
+    }),
+    true
+  );
+
   const suffix = crypto.randomBytes(4).toString('hex');
-  const testUserId = `pay_user_${suffix}`;
-  const otherUserId = `other_user_${suffix}`;
-  const webhookSecret = `whsec_test_${suffix}`;
+  const userId = `tier_user_${suffix}`;
+  const otherUserId = `tier_other_${suffix}`;
+  const webhookSecret = `whsec_4tier_${suffix}`;
   const orderIdsToDelete: string[] = [];
   const webhookEventKeysToDelete: string[] = [];
 
   try {
-    // Seed Free user and second isolated user
     await prisma.user.create({
       data: {
-        id: testUserId,
-        supabaseUserId: `sb_pay_${suffix}`,
-        email: `pay_${suffix}@test.local`,
-        displayName: 'Free Developer',
+        id: userId,
+        supabaseUserId: `sb_4tier_${suffix}`,
+        email: `tier_${suffix}@test.local`,
+        displayName: 'Tier Tester',
       },
     });
     await prisma.user.create({
       data: {
         id: otherUserId,
-        supabaseUserId: `sb_other_${suffix}`,
-        email: `other_${suffix}@test.local`,
+        supabaseUserId: `sb_4tier_other_${suffix}`,
+        email: `tier_other_${suffix}@test.local`,
         displayName: 'Other User',
       },
     });
 
-    // Scenario 1 & 2: New Free user gets only 1 repository unlocked; repositories 2–5 stay locked
-    const initialSnapshot = await getUserRepositoryAccessSnapshot(testUserId);
-    assert.equal(initialSnapshot.entitlement.planType, 'FREE');
-    assert.equal(initialSnapshot.entitlement.isPremium, false);
-    assert.equal(initialSnapshot.entitlement.repositoryLimit, 1);
-    assert.equal(initialSnapshot.slots[0].isLocked, false, 'Repo 1 must be unlocked for Free user');
-    for (let i = 1; i < 5; i++) {
-      assert.equal(initialSnapshot.slots[i].isLocked, true, `Repo ${i + 1} must be locked for Free user`);
-    }
-
-    // Add Repository 1
-    await assertCanConnectRepository(testUserId, { githubOwner: 'acme', githubRepositoryName: 'repo-1' });
-    const proj1 = await prisma.project.create({
-      data: {
-        ownerId: testUserId,
-        name: 'repo-1',
+    // Helper to seed a connected project + repository with proper slot metadata
+    const connectFakeRepo = async (num: number) => {
+      await assertCanConnectRepository(userId, {
         githubOwner: 'acme',
-        githubRepositoryName: 'repo-1',
-        isActive: true,
+        githubRepositoryName: `app-${num}`,
+      });
+      const proj = await prisma.project.create({
+        data: {
+          ownerId: userId,
+          name: `app-${num}`,
+          githubOwner: 'acme',
+          githubRepositoryName: `app-${num}`,
+          isActive: num === 1,
+        },
+      });
+      const repo = await prisma.repository.create({
+        data: {
+          projectId: proj.id,
+          owner: 'acme',
+          name: `app-${num}`,
+          fullName: `acme/app-${num}`,
+          url: `https://github.com/acme/app-${num}`,
+        },
+      });
+      await assignSlotMetadataForNewRepository(userId, repo.id);
+      return { proj, repo };
+    };
+
+    // 1. Free Tier: 1 repo allowed, 2nd rejected with 403 REPO_LIMIT_REACHED
+    const freeSnap = await getUserRepoEntitlements(userId);
+    assert.equal(freeSnap.entitlement.planTier, 'free');
+    assert.equal(freeSnap.entitlement.allowedRepoLimit, 1);
+
+    const r1 = await connectFakeRepo(1);
+    await assert.rejects(
+      () => assertCanConnectRepository(userId, { githubOwner: 'acme', githubRepositoryName: 'app-2' }),
+      (err: any) =>
+        err instanceof RepositoryLimitError &&
+        err.statusCode === 403 &&
+        err.code === 'REPO_LIMIT_REACHED'
+    );
+
+    // 2. Starter Monthly (₹90/mo): subscription checkout verification unlocks up to 3 active repos
+    const subId = `sub_starter_${suffix}`;
+    const subOrderId = `sub_${subId}`;
+    orderIdsToDelete.push(subOrderId);
+    await prisma.paymentOrder.create({
+      data: {
+        userId,
+        orderId: subOrderId,
+        subscriptionId: subId,
+        receipt: `rcpt_sub_${suffix}`,
+        amount: PRICING_PLANS.starter_monthly.pricePaise,
+        currency: 'INR',
+        planId: 'starter_monthly',
+        planName: 'Starter Monthly',
+        paymentType: 'RECURRING_MONTHLY',
+        status: 'created',
       },
     });
-    await assertProjectUnlocked(testUserId, proj1.id);
 
-    // Trying to add Repository 2 on Free plan MUST be rejected with 403 UPGRADE_REQUIRED
-    await assert.rejects(
-      () => assertCanConnectRepository(testUserId, { githubOwner: 'acme', githubRepositoryName: 'repo-2' }),
-      (err: any) => err instanceof RepositoryLimitError && err.statusCode === 403 && err.code === 'UPGRADE_REQUIRED'
-    );
-
-    // Scenario 7 & 8: Pending / Failed ₹90 orders NEVER unlock Premium
-    const failedOrderId = `order_fail_${suffix}`;
-    const pendingOrderId = `order_pend_${suffix}`;
-    orderIdsToDelete.push(failedOrderId, pendingOrderId);
-
-    await prisma.paymentOrder.createMany({
-      data: [
-        {
-          userId: testUserId,
-          orderId: failedOrderId,
-          receipt: `rcpt_f_${suffix}`,
-          amount: PREMIUM_PRICE_PAISE,
-          currency: 'INR',
-          planId: 'premium',
-          planName: 'Premium',
-          paymentType: 'ONE_TIME',
-          status: 'created',
-        },
-        {
-          userId: testUserId,
-          orderId: pendingOrderId,
-          receipt: `rcpt_p_${suffix}`,
-          amount: PREMIUM_PRICE_PAISE,
-          currency: 'INR',
-          planId: 'premium',
-          planName: 'Premium',
-          paymentType: 'ONE_TIME',
-          status: 'created',
-        },
-      ],
-    });
-
-    // Pending payment must not unlock
-    const pendingSig = computeRazorpaySignature(
-      pendingOrderId,
-      `pay_pend_${suffix}`,
+    const subPayId = `pay_starter_${suffix}`;
+    const subPaySig = computeRazorpaySubscriptionSignature(
+      subPayId,
+      subId,
       process.env.RAZORPAY_KEY_SECRET!
     );
-    await assert.rejects(
-      () =>
-        verifyAndFinalizeCheckoutPayment({
-          orderId: pendingOrderId,
-          paymentId: `pay_pend_${suffix}`,
-          signature: pendingSig,
-          authenticatedUserId: testUserId,
-          fetchPayment: async (pid) => ({
-            id: pid,
-            order_id: pendingOrderId,
-            amount: PREMIUM_PRICE_PAISE,
-            currency: 'INR',
-            status: 'created',
-          }),
-        }),
-      (err: any) => err instanceof PaymentVerificationError && err.code === 'PAYMENT_PENDING'
-    );
-    let userRow = await prisma.user.findUnique({ where: { id: testUserId } });
-    assert.equal(userRow?.isPremium, false);
-    assert.equal(userRow?.repositoryLimit, 1);
+    await verifyAndFinalizeCheckoutPayment({
+      subscriptionId: subId,
+      paymentId: subPayId,
+      signature: subPaySig,
+      authenticatedUserId: userId,
+      fetchPayment: async (pid) => ({
+        id: pid,
+        order_id: null,
+        amount: PRICING_PLANS.starter_monthly.pricePaise,
+        currency: 'INR',
+        status: 'captured',
+      }),
+      fetchSubscription: async (sid) => ({
+        id: sid,
+        plan_id: 'plan_starter',
+        status: 'active',
+        customer_id: `cust_${suffix}`,
+        current_start: Math.floor(Date.now() / 1000),
+        current_end: Math.floor((Date.now() + 30 * 86400 * 1000) / 1000),
+        ended_at: null,
+        short_url: null,
+      }),
+    });
 
-    // Failed webhook must not unlock
-    const failEventId = `evt_fail_${suffix}`;
-    webhookEventKeysToDelete.push(failEventId);
-    const failPayload = JSON.stringify({
-      event: 'payment.failed',
+    const starterSnap = await getUserRepoEntitlements(userId);
+    assert.equal(starterSnap.entitlement.planTier, 'starter_monthly');
+    assert.equal(starterSnap.entitlement.allowedRepoLimit, 3);
+
+    const r2 = await connectFakeRepo(2);
+    const r3 = await connectFakeRepo(3);
+
+    // 4th repo rejected on Starter (3/3 used)
+    await assert.rejects(
+      () => assertCanConnectRepository(userId, { githubOwner: 'acme', githubRepositoryName: 'app-4' }),
+      (err: any) => err instanceof RepositoryLimitError && err.code === 'REPO_LIMIT_REACHED'
+    );
+
+    // 3. Downgrade / Subscription Expiration: NEVER deletes data; keeps 1 free_slot active and freezes repos 2 & 3
+    const expiredEvt = `evt_sub_exp_${suffix}`;
+    webhookEventKeysToDelete.push(expiredEvt);
+    const expiredPayload = JSON.stringify({
+      event: 'subscription.cancelled',
       payload: {
-        payment: {
+        subscription: {
           entity: {
-            id: `pay_fail_${suffix}`,
-            order_id: failedOrderId,
-            amount: PREMIUM_PRICE_PAISE,
-            currency: 'INR',
-            status: 'failed',
-            error_description: 'Card declined',
+            id: subId,
+            status: 'cancelled',
+            ended_at: Math.floor((Date.now() - 3600 * 1000) / 1000), // already ended
           },
         },
       },
     });
-    const failWhSig = crypto.createHmac('sha256', webhookSecret).update(failPayload).digest('hex');
-    assert.equal(verifyRazorpayWebhookSignature({ rawBody: failPayload, signatureHeader: failWhSig, webhookSecret }), true);
-
+    const expSig = crypto.createHmac('sha256', webhookSecret).update(expiredPayload).digest('hex');
     await processRazorpayWebhook({
-      rawBody: failPayload,
-      signatureHeader: failWhSig,
-      eventIdHeader: failEventId,
+      rawBody: expiredPayload,
+      signatureHeader: expSig,
+      eventIdHeader: expiredEvt,
       webhookSecret,
     });
-    userRow = await prisma.user.findUnique({ where: { id: testUserId } });
-    assert.equal(userRow?.isPremium, false);
-    assert.equal(userRow?.repositoryLimit, 1);
 
-    // Scenario 8b: Another user MUST NOT hijack/verify someone else's order
-    const crossSig = computeRazorpaySignature(
-      pendingOrderId,
-      `pay_hijack_${suffix}`,
+    const downgradedSnap = await getUserRepoEntitlements(userId);
+    assert.equal(downgradedSnap.entitlement.allowedRepoLimit, 1);
+    assert.equal(downgradedSnap.entitlement.activeReposCount, 1);
+    assert.equal(downgradedSnap.entitlement.frozenReposCount, 2, 'Excess 2 repos must be frozen cleanly');
+
+    // Data preserved in DB
+    const remainingProjects = await prisma.project.count({ where: { ownerId: userId } });
+    assert.equal(remainingProjects, 3, 'Downgrade must NEVER delete indexed repositories');
+
+    // Frozen repo blocked on webhook AND MCP with exact message
+    await assert.rejects(
+      () => assertProjectUnlocked(userId, r2.proj.id, 'webhook'),
+      (err: any) => err instanceof RepositoryLimitError && err.code === 'REPOSITORY_FROZEN'
+    );
+    await assert.rejects(
+      () =>
+        resolveAuthorizedProjectForMcp(
+          {
+            userId,
+            supabaseUserId: `sb_4tier_${suffix}`,
+            email: `tier_${suffix}@test.local`,
+            displayName: 'Tier Tester',
+            authMethod: 'supabase_session',
+            scopedProjectId: null,
+          },
+          r2.proj.id
+        ),
+      (err: any) =>
+        err?.statusCode === 403 &&
+        err?.message === 'Repository frozen — upgrade plan to resume MCP access'
+    );
+
+    // Swap active free repo (choose r2 to stay active instead of r1)
+    const afterSwap = await swapActiveFreeRepository(userId, r2.proj.id);
+    assert.equal(afterSwap.projectSlotMap.get(r2.proj.id)?.status, 'active');
+    assert.equal(afterSwap.projectSlotMap.get(r1.proj.id)?.status, 'frozen');
+
+    // 4. Pro Monthly (₹279/mo) webhook reactivation unlocks 15 repos & unfreezes r1 and r3 immediately!
+    const proSubId = `sub_pro_${suffix}`;
+    const proEvt = `evt_pro_${suffix}`;
+    webhookEventKeysToDelete.push(proEvt);
+    const proPayload = JSON.stringify({
+      event: 'subscription.charged',
+      payload: {
+        subscription: {
+          entity: {
+            id: proSubId,
+            status: 'active',
+            customer_id: `cust_pro_${suffix}`,
+            current_end: Math.floor((Date.now() + 30 * 86400 * 1000) / 1000),
+            notes: { userId, planTier: 'pro_monthly' },
+          },
+        },
+        payment: {
+          entity: {
+            id: `pay_pro_${suffix}`,
+            amount: PRICING_PLANS.pro_monthly.pricePaise,
+            currency: 'INR',
+            subscription_id: proSubId,
+          },
+        },
+      },
+    });
+    const proWhSig = crypto.createHmac('sha256', webhookSecret).update(proPayload).digest('hex');
+    await processRazorpayWebhook({
+      rawBody: proPayload,
+      signatureHeader: proWhSig,
+      eventIdHeader: proEvt,
+      webhookSecret,
+    });
+
+    // Duplicate Pro webhook must be idempotent
+    const proDup = await processRazorpayWebhook({
+      rawBody: proPayload,
+      signatureHeader: proWhSig,
+      eventIdHeader: proEvt,
+      webhookSecret,
+    });
+    assert.equal(proDup.duplicate, true);
+
+    const proSnap = await getUserRepoEntitlements(userId);
+    assert.equal(proSnap.entitlement.planTier, 'pro_monthly');
+    assert.equal(proSnap.entitlement.allowedRepoLimit, 15);
+    assert.equal(proSnap.entitlement.frozenReposCount, 0, 'All frozen repos must unfreeze upon Pro upgrade');
+
+    // 5. Founder Lifetime Deal (₹999 one-time): unlocks 5 lifetime slots & locks repos permanently after 24h grace period
+    const ltdOrderId = `order_ltd_${suffix}`;
+    orderIdsToDelete.push(ltdOrderId);
+    await prisma.paymentOrder.create({
+      data: {
+        userId,
+        orderId: ltdOrderId,
+        receipt: `rcpt_ltd_${suffix}`,
+        amount: PRICING_PLANS.lifetime_5.pricePaise,
+        currency: 'INR',
+        planId: 'lifetime_5',
+        planName: 'Founder Lifetime Deal',
+        paymentType: 'ONE_TIME',
+        status: 'created',
+      },
+    });
+
+    // Cross-user attempt must fail
+    const ltdPayId = `pay_ltd_${suffix}`;
+    const ltdSig = computeRazorpaySignature(
+      ltdOrderId,
+      ltdPayId,
       process.env.RAZORPAY_KEY_SECRET!
     );
     await assert.rejects(
       () =>
         verifyAndFinalizeCheckoutPayment({
-          orderId: pendingOrderId,
-          paymentId: `pay_hijack_${suffix}`,
-          signature: crossSig,
+          orderId: ltdOrderId,
+          paymentId: ltdPayId,
+          signature: ltdSig,
           authenticatedUserId: otherUserId,
           fetchPayment: async (pid) => ({
             id: pid,
-            order_id: pendingOrderId,
-            amount: PREMIUM_PRICE_PAISE,
+            order_id: ltdOrderId,
+            amount: PRICING_PLANS.lifetime_5.pricePaise,
             currency: 'INR',
             status: 'captured',
           }),
@@ -3294,109 +3459,73 @@ test('Premium ₹90 One-Time Payment & 5-Repository Unlock: Access control, webh
       (err: any) => err instanceof PaymentVerificationError && err.statusCode === 403
     );
 
-    // Scenario 10: Successful payment where frontend callback failed -> recovered automatically by reconcilePendingPaymentsForUser
-    const recoveredPaymentId = `pay_rec_${suffix}`;
-    const reconcileResult = await reconcilePendingPaymentsForUser({
-      userId: testUserId,
-      orderId: pendingOrderId,
+    // Owner verifies ₹999 Lifetime Deal (also test callback recovery via reconcile!)
+    const ltdRec = await reconcilePendingPaymentsForUser({
+      userId,
+      orderId: ltdOrderId,
       fetchOrderPayments: async (oid) => [
         {
-          id: recoveredPaymentId,
+          id: ltdPayId,
           order_id: oid,
-          amount: PREMIUM_PRICE_PAISE,
+          amount: PRICING_PLANS.lifetime_5.pricePaise,
           currency: 'INR',
           status: 'captured',
         },
       ],
     });
-    assert.equal(reconcileResult.recovered, true);
-    assert.equal(reconcileResult.entitlement.isPremium, true);
-    assert.equal(reconcileResult.entitlement.repositoryLimit, 5);
-    assert.equal(reconcileResult.slots.every((s) => !s.isLocked), true, 'All 5 slots must unlock immediately');
+    assert.equal(ltdRec.recovered, true);
+    assert.equal(ltdRec.entitlement.lifetimeSlotsTotal, 5);
+    assert.equal(ltdRec.entitlement.isLifetime, true);
 
-    // Scenario 9: Duplicate captured webhook does NOT fail or grant duplicate entitlements
-    const capEventId = `evt_cap_${suffix}`;
-    webhookEventKeysToDelete.push(capEventId);
-    const capPayload = JSON.stringify({
-      event: 'payment.captured',
-      payload: {
-        payment: {
-          entity: {
-            id: recoveredPaymentId,
-            order_id: pendingOrderId,
-            amount: PREMIUM_PRICE_PAISE,
-            currency: 'INR',
-            status: 'captured',
-          },
-        },
+    // Cancel Pro monthly immediately -> user keeps Lifetime slots (up to 5 active), never drops back to 1
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        subscriptionStatus: 'canceled',
+        currentPeriodEnd: new Date(Date.now() - 1000),
       },
     });
-    const capWhSig = crypto.createHmac('sha256', webhookSecret).update(capPayload).digest('hex');
 
-    const wh1 = await processRazorpayWebhook({
-      rawBody: capPayload,
-      signatureHeader: capWhSig,
-      eventIdHeader: capEventId,
-      webhookSecret,
-    });
-    assert.equal(wh1.ok, true);
+    const ltdOnlySnap = await getUserRepoEntitlements(userId);
+    assert.equal(ltdOnlySnap.entitlement.planTier, 'lifetime_5');
+    assert.equal(ltdOnlySnap.entitlement.allowedRepoLimit, 5);
+    assert.equal(ltdOnlySnap.entitlement.activeReposCount, 3, 'All 3 repos remain active under 5 lifetime slots');
 
-    const whDup = await processRazorpayWebhook({
-      rawBody: capPayload,
-      signatureHeader: capWhSig,
-      eventIdHeader: capEventId,
-      webhookSecret,
-    });
-    assert.equal(whDup.ok, true);
-    assert.equal(whDup.duplicate, true, 'Duplicate webhook must be safely deduplicated');
-
-    // Scenario 4, 5 & 6: Refresh + Relogin simulation keeps Premium access permanently
-    const afterLoginRefresh = await prisma.user.upsert({
-      where: { supabaseUserId: `sb_pay_${suffix}` },
-      update: { displayName: 'Free Developer Re-logged' },
-      create: {
-        supabaseUserId: `sb_pay_${suffix}`,
-        email: `pay_${suffix}@test.local`,
+    // Simulate >24h lock elapsed on r1 -> permanent lifetime lock prevents disconnect
+    await prisma.repository.update({
+      where: { id: r1.repo.id },
+      data: {
+        accessSource: 'lifetime_slot',
+        accessType: 'lifetime',
+        isLifetimeLocked: true,
+        lockedAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
       },
     });
-    assert.equal(afterLoginRefresh.isPremium, true);
-    assert.equal(afterLoginRefresh.repositoryLimit, 5);
-    assert.ok(afterLoginRefresh.premiumPurchasedAt);
-
-    // Connect repositories 2, 3, 4, and 5 seamlessly after Premium unlock
-    for (const num of [2, 3, 4, 5]) {
-      await assertCanConnectRepository(testUserId, {
-        githubOwner: 'acme',
-        githubRepositoryName: `repo-${num}`,
-      });
-      await prisma.project.create({
-        data: {
-          ownerId: testUserId,
-          name: `repo-${num}`,
-          githubOwner: 'acme',
-          githubRepositoryName: `repo-${num}`,
-        },
-      });
-    }
-
-    // Scenario 11: Adding a 6th repository on Premium MUST be rejected with 403 REPOSITORY_LIMIT_REACHED
     await assert.rejects(
-      () => assertCanConnectRepository(testUserId, { githubOwner: 'acme', githubRepositoryName: 'repo-6' }),
-      (err: any) =>
-        err instanceof RepositoryLimitError &&
-        err.statusCode === 403 &&
-        err.code === 'REPOSITORY_LIMIT_REACHED'
+      () => assertAndRecordRepoDisconnect(userId, r1.proj.id),
+      (err: any) => err instanceof RepositoryLimitError && err.code === 'LIFETIME_SLOT_LOCKED'
     );
 
-    const fullSnapshot = await getUserRepositoryAccessSnapshot(testUserId);
-    assert.equal(fullSnapshot.entitlement.isPremium, true);
-    assert.equal(fullSnapshot.entitlement.connectedCount, 5);
-    assert.equal(fullSnapshot.entitlement.remainingSlots, 0);
+    // 6. Anti-abuse rolling 30-day swap limit (max 2 disconnects/swaps per 30 days on Starter/Lifetime)
+    // r2 and r3 are still within 24h grace period -> disconnect r2 (swap #1) and r3 (swap #2)
+    await assertAndRecordRepoDisconnect(userId, r2.proj.id);
+    await assertAndRecordRepoDisconnect(userId, r3.proj.id);
+
+    // Create r4 inside grace period and attempt 3rd disconnect -> rejected with 429 SWAP_COOLDOWN_ACTIVE
+    const r4 = await connectFakeRepo(4);
+    await assert.rejects(
+      () => assertAndRecordRepoDisconnect(userId, r4.proj.id),
+      (err: any) =>
+        err instanceof RepositoryLimitError &&
+        err.statusCode === 429 &&
+        err.code === 'SWAP_COOLDOWN_ACTIVE'
+    );
   } finally {
+    await prisma.repoSwapEvent.deleteMany({ where: { userId } }).catch(() => {});
     await prisma.paymentWebhookEvent.deleteMany({ where: { eventKey: { in: webhookEventKeysToDelete } } }).catch(() => {});
     await prisma.paymentOrder.deleteMany({ where: { orderId: { in: orderIdsToDelete } } }).catch(() => {});
-    await prisma.project.deleteMany({ where: { ownerId: { in: [testUserId, otherUserId] } } }).catch(() => {});
-    await prisma.user.deleteMany({ where: { id: { in: [testUserId, otherUserId] } } }).catch(() => {});
+    await prisma.project.deleteMany({ where: { ownerId: { in: [userId, otherUserId] } } }).catch(() => {});
+    await prisma.user.deleteMany({ where: { id: { in: [userId, otherUserId] } } }).catch(() => {});
   }
 });
 

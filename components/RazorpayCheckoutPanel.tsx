@@ -6,6 +6,10 @@ import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import {
+  ORDERED_PRICING_PLANS,
+  type PlanTier,
+} from '@/lib/payments/plans';
 import type { EntitlementSummary, RepositorySlotInfo } from '@/lib/payments/entitlements';
 import {
   CreditCard,
@@ -17,16 +21,14 @@ import {
   Receipt,
   Sparkles,
   Lock,
-  Unlock,
   Crown,
   RefreshCw,
   ChevronDown,
   ChevronUp,
   ArrowRight,
-  Zap,
-  Infinity as InfinityIcon,
-  Server,
   Layers,
+  Snowflake,
+  Calendar,
 } from 'lucide-react';
 
 declare global {
@@ -37,7 +39,8 @@ declare global {
 
 interface RazorpaySuccessResponse {
   razorpay_payment_id: string;
-  razorpay_order_id: string;
+  razorpay_order_id?: string;
+  razorpay_subscription_id?: string;
   razorpay_signature: string;
 }
 
@@ -57,11 +60,12 @@ interface RazorpayFailureResponse {
 
 interface RazorpayCheckoutOptions {
   key: string;
-  amount: number;
-  currency: string;
+  amount?: number;
+  currency?: string;
   name: string;
   description: string;
-  order_id: string;
+  order_id?: string;
+  subscription_id?: string;
   handler: (response: RazorpaySuccessResponse) => void | Promise<void>;
   prefill?: {
     name?: string;
@@ -86,11 +90,13 @@ interface RazorpayCheckoutInstance {
 interface PaymentHistoryItem {
   id: string;
   orderId: string;
+  subscriptionId?: string | null;
   receipt: string;
   amount: number;
   currency: string;
   planId?: string | null;
   planName?: string | null;
+  paymentType?: string | null;
   status: string;
   verificationStatus?: string | null;
   razorpayPaymentId?: string | null;
@@ -111,8 +117,7 @@ interface RazorpayCheckoutPanelProps {
   ) => void;
 }
 
-const PREMIUM_PRICE_PAISE = 9000; // INR 90 one-time
-const MIN_AMOUNT_PAISE = 100; // INR 1.00 minimum
+const MIN_AMOUNT_PAISE = 100;
 
 function formatInr(paise: number): string {
   return new Intl.NumberFormat('en-IN', {
@@ -167,9 +172,9 @@ export function RazorpayCheckoutPanel({
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [scriptReady, setScriptReady] = useState(false);
 
-  // Checkout state
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [processingPlan, setProcessingPlan] = useState<string | null>(null);
   const [isReconciling, setIsReconciling] = useState(false);
+  const [isCancelingSub, setIsCancelingSub] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -181,10 +186,10 @@ export function RazorpayCheckoutPanel({
     amountPaise: number;
     currency: string;
     planLabel: string;
-    premiumUnlocked: boolean;
+    unlockedLimit: number;
   } | null>(null);
 
-  // Preserved ₹10 Test / Custom Payment controls
+  // Preserved ₹10 custom/test payment controls
   const [showTestPayment, setShowTestPayment] = useState(false);
   const [customInrInput, setCustomInrInput] = useState<string>('10');
 
@@ -215,9 +220,11 @@ export function RazorpayCheckoutPanel({
         setHistory(data.payments);
         const pending = data.payments.find(
           (p: PaymentHistoryItem) =>
-            p.planId === 'premium' && (p.status === 'created' || p.status === 'pending')
+            p.planId &&
+            p.planId !== 'custom' &&
+            (p.status === 'created' || p.status === 'pending')
         );
-        if (pending && !data?.entitlement?.isPremium) {
+        if (pending) {
           setPendingOrderId(pending.orderId);
         }
       }
@@ -238,7 +245,7 @@ export function RazorpayCheckoutPanel({
   const handleVerifyPendingStatus = async (targetOrderId?: string | null) => {
     setIsReconciling(true);
     setErrorMessage(null);
-    setStatusMessage('Checking payment status with Razorpay...');
+    setStatusMessage('Reconciling payment status with Razorpay...');
 
     try {
       const res = await fetch('/api/payments/reconcile', {
@@ -252,11 +259,11 @@ export function RazorpayCheckoutPanel({
 
       if (res.status === 401) {
         setAuthRequiredError(true);
-        throw new Error('Please sign in to verify your Premium payment status.');
+        throw new Error('Please sign in to verify your payment status.');
       }
 
       if (!res.ok) {
-        throw new Error(data?.error || 'Unable to check payment status right now.');
+        throw new Error(data?.error || 'Unable to verify payment status right now.');
       }
 
       if (data.entitlement) {
@@ -274,10 +281,10 @@ export function RazorpayCheckoutPanel({
         setVerifiedPayment({
           orderId: data.recoveredOrderId || targetOrderId || 'Confirmed',
           paymentId: data.recoveredPaymentId || 'Verified via Razorpay',
-          amountPaise: PREMIUM_PRICE_PAISE,
+          amountPaise: data.entitlement?.upgradePricePaise || 9000,
           currency: 'INR',
-          planLabel: 'MarrowNode Premium (5 Repositories)',
-          premiumUnlocked: true,
+          planLabel: data.entitlement?.planName || 'Upgraded Plan',
+          unlockedLimit: data.entitlement?.allowedRepoLimit || 3,
         });
       } else if (data.latestStatus === 'failed') {
         setStatusMessage(null);
@@ -289,7 +296,7 @@ export function RazorpayCheckoutPanel({
       } else {
         setStatusMessage(null);
         setErrorMessage(
-          'Payment is still pending confirmation at Razorpay. If your bank has debited funds, retry Verify Payment Status in a few moments.'
+          'Payment is still pending confirmation at Razorpay. If debited, retry Verify Payment Status shortly.'
         );
       }
     } catch (err: any) {
@@ -300,90 +307,143 @@ export function RazorpayCheckoutPanel({
     }
   };
 
-  const launchCheckout = async (opts: {
-    planId: 'premium' | 'custom';
-    planName: string;
-    amountPaise: number;
-    description: string;
-  }) => {
+  const handleCancelSubscription = async () => {
+    setIsCancelingSub(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch('/api/subscriptions/cancel', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || 'Unable to cancel subscription right now.');
+      }
+      if (data.entitlement) {
+        setEntitlement(data.entitlement);
+        if (onEntitlementUpdated) {
+          onEntitlementUpdated(data.entitlement, data.slots || null);
+        }
+      }
+      setStatusMessage(data.message || 'Subscription canceled at end of billing cycle.');
+      setTimeout(() => setStatusMessage(null), 5000);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to cancel subscription.');
+    } finally {
+      setIsCancelingSub(false);
+    }
+  };
+
+  const launchPlanCheckout = async (planId: PlanTier | 'custom', customAmountPaise?: number) => {
+    if (planId === 'free') return;
+
     setErrorMessage(null);
     setAuthRequiredError(false);
     setStatusMessage(null);
     setVerifiedPayment(null);
 
-    if (!Number.isFinite(opts.amountPaise) || opts.amountPaise < MIN_AMOUNT_PAISE) {
+    const publicKeyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.trim() || '';
+    if (!publicKeyId) {
+      setErrorMessage('Razorpay client key (NEXT_PUBLIC_RAZORPAY_KEY_ID) is not configured.');
+      return;
+    }
+
+    const isSubscription = planId === 'starter_monthly' || planId === 'pro_monthly';
+    const isCustomTest = planId === 'custom';
+    const targetAmountPaise =
+      planId === 'custom'
+        ? Number(customAmountPaise || 1000)
+        : planId === 'lifetime_5'
+        ? 99900
+        : planId === 'starter_monthly'
+        ? 9000
+        : 27900;
+
+    if (isCustomTest && (!Number.isFinite(targetAmountPaise) || targetAmountPaise < MIN_AMOUNT_PAISE)) {
       setErrorMessage('Minimum payment amount is INR 1.00 (100 paise).');
       return;
     }
 
-    const publicKeyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.trim() || '';
-    if (!publicKeyId) {
-      setErrorMessage(
-        'Razorpay client key (NEXT_PUBLIC_RAZORPAY_KEY_ID) is not configured.'
-      );
-      return;
-    }
-
-    setIsProcessing(true);
+    setProcessingPlan(planId);
     setStatusMessage(
-      opts.planId === 'premium'
-        ? 'Creating ₹90 Premium one-time order...'
+      isSubscription
+        ? 'Creating Razorpay monthly subscription...'
+        : planId === 'lifetime_5'
+        ? 'Creating ₹999 Founder Lifetime Deal order...'
         : 'Creating secure Razorpay test order...'
     );
 
     try {
       const scriptLoaded = scriptReady || (await ensureRazorpayScriptLoaded());
       if (!scriptLoaded || typeof window.Razorpay !== 'function') {
-        throw new Error(
-          'Unable to load Razorpay Checkout script. Check your network connection or content blockers.'
-        );
+        throw new Error('Unable to load Razorpay Checkout script. Check network or blockers.');
       }
       setScriptReady(true);
 
-      const receipt = `mn_${opts.planId}_${Date.now()}`.slice(0, 40);
-      const createRes = await fetch('/api/create-order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: opts.amountPaise,
-          currency: 'INR',
-          receipt,
-          planId: opts.planId,
-          planName: opts.planName,
-        }),
-      });
-
-      const orderData = await createRes.json().catch(() => ({}));
-      if (createRes.status === 401 && opts.planId === 'premium') {
-        setAuthRequiredError(true);
-      }
-      if (!createRes.ok || !orderData?.order_id) {
-        throw new Error(
-          orderData?.error || 'Unable to create Razorpay payment order. Please try again.'
-        );
-      }
-
-      if (opts.planId === 'premium') {
-        setPendingOrderId(orderData.order_id);
+      let checkoutInit: any = {};
+      if (isSubscription) {
+        const subRes = await fetch('/api/create-subscription', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ planId }),
+        });
+        checkoutInit = await subRes.json().catch(() => ({}));
+        if (subRes.status === 401) setAuthRequiredError(true);
+        if (!subRes.ok || !checkoutInit?.subscription_id) {
+          throw new Error(checkoutInit?.error || 'Unable to start Razorpay subscription.');
+        }
+        setPendingOrderId(`sub_${checkoutInit.subscription_id}`);
+      } else {
+        const receipt = `mn_${planId}_${Date.now()}`.slice(0, 40);
+        const orderRes = await fetch('/api/create-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            amount: targetAmountPaise,
+            currency: 'INR',
+            receipt,
+            planId,
+            planName:
+              planId === 'lifetime_5'
+                ? 'Founder Lifetime Deal'
+                : 'MarrowNode Test Payment',
+          }),
+        });
+        checkoutInit = await orderRes.json().catch(() => ({}));
+        if (orderRes.status === 401 && planId === 'lifetime_5') {
+          setAuthRequiredError(true);
+        }
+        if (!orderRes.ok || !checkoutInit?.order_id) {
+          throw new Error(checkoutInit?.error || 'Unable to create Razorpay order.');
+        }
+        if (planId === 'lifetime_5') setPendingOrderId(checkoutInit.order_id);
       }
 
       setStatusMessage('Opening Razorpay Checkout modal...');
 
+      const planLabel =
+        planId === 'starter_monthly'
+          ? 'Starter Monthly (₹90/mo · 3 Repos)'
+          : planId === 'pro_monthly'
+          ? 'Pro Monthly (₹279/mo · 15 Repos)'
+          : planId === 'lifetime_5'
+          ? 'Founder Lifetime Deal (₹999 · 5 Repos)'
+          : `MarrowNode Test Payment (${formatInr(targetAmountPaise)})`;
+
       const rzp = new window.Razorpay({
         key: publicKeyId,
-        amount: orderData.amount,
-        currency: orderData.currency || 'INR',
+        ...(isSubscription
+          ? { subscription_id: checkoutInit.subscription_id }
+          : {
+              amount: checkoutInit.amount,
+              currency: checkoutInit.currency || 'INR',
+              order_id: checkoutInit.order_id,
+            }),
         name: 'MarrowNode',
-        description: opts.description,
-        order_id: orderData.order_id,
+        description: planLabel,
         prefill: {
           ...(customerName ? { name: customerName } : {}),
           ...(customerEmail ? { email: customerEmail } : {}),
         },
         notes: {
-          plan: opts.planName,
-          paymentType: 'ONE_TIME',
-          receipt: orderData.receipt || receipt,
+          planId,
         },
         theme: {
           color: '#2F5D46',
@@ -392,19 +452,17 @@ export function RazorpayCheckoutPanel({
           escape: true,
           confirm_close: true,
           ondismiss: () => {
-            setIsProcessing(false);
+            setProcessingPlan(null);
             setStatusMessage(null);
             setErrorMessage(
-              opts.planId === 'premium'
-                ? 'Checkout closed before verification. If payment succeeded, click Verify Payment Status below to unlock immediately.'
-                : 'Payment modal closed before completion. No charge was verified.'
+              'Checkout closed before verification. If payment succeeded, click Verify Payment Status to unlock access immediately.'
             );
           },
         },
         handler: async (paymentResponse: RazorpaySuccessResponse) => {
-          setIsProcessing(true);
+          setProcessingPlan(planId);
           setErrorMessage(null);
-          setStatusMessage('Verifying payment signature, amount & unlocking access...');
+          setStatusMessage('Verifying signature, billing period & unfreezing repositories...');
 
           try {
             const verifyRes = await fetch('/api/verify-payment', {
@@ -412,7 +470,15 @@ export function RazorpayCheckoutPanel({
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 razorpay_payment_id: paymentResponse.razorpay_payment_id,
-                razorpay_order_id: paymentResponse.razorpay_order_id,
+                ...(paymentResponse.razorpay_order_id
+                  ? { razorpay_order_id: paymentResponse.razorpay_order_id }
+                  : {}),
+                ...(paymentResponse.razorpay_subscription_id || checkoutInit.subscription_id
+                  ? {
+                      razorpay_subscription_id:
+                        paymentResponse.razorpay_subscription_id || checkoutInit.subscription_id,
+                    }
+                  : {}),
                 razorpay_signature: paymentResponse.razorpay_signature,
               }),
             });
@@ -421,14 +487,12 @@ export function RazorpayCheckoutPanel({
             if (!verifyRes.ok || !verifyData?.verified) {
               throw new Error(
                 verifyData?.error ||
-                  'Payment verification failed. Click Verify Payment Status to reconcile with Razorpay.'
+                  'Verification incomplete. Click Verify Payment Status to reconcile with Razorpay.'
               );
             }
 
             setStatusMessage(null);
-            if (opts.planId === 'premium') {
-              setPendingOrderId(null);
-            }
+            setPendingOrderId(null);
 
             if (verifyData.entitlement) {
               setEntitlement(verifyData.entitlement);
@@ -438,12 +502,15 @@ export function RazorpayCheckoutPanel({
             }
 
             setVerifiedPayment({
-              orderId: verifyData.order_id || paymentResponse.razorpay_order_id,
+              orderId:
+                verifyData.order_id ||
+                paymentResponse.razorpay_order_id ||
+                checkoutInit.subscription_id,
               paymentId: verifyData.payment_id || paymentResponse.razorpay_payment_id,
-              amountPaise: orderData.amount,
-              currency: orderData.currency || 'INR',
-              planLabel: opts.planName,
-              premiumUnlocked: Boolean(verifyData.premiumUnlocked),
+              amountPaise: checkoutInit.amount || targetAmountPaise,
+              currency: 'INR',
+              planLabel,
+              unlockedLimit: verifyData.entitlement?.allowedRepoLimit || 3,
             });
 
             await loadAccountAndHistory();
@@ -451,10 +518,10 @@ export function RazorpayCheckoutPanel({
             setStatusMessage(null);
             setErrorMessage(
               verifyErr?.message ||
-                'Callback verification could not finish. Use Verify Payment Status below to recover access.'
+                'Callback verification failed. Use Verify Payment Status below to recover.'
             );
           } finally {
-            setIsProcessing(false);
+            setProcessingPlan(null);
           }
         },
       });
@@ -465,7 +532,7 @@ export function RazorpayCheckoutPanel({
           failed?.error?.reason ||
           'Payment could not be completed.';
         const paymentId = failed?.error?.metadata?.payment_id;
-        setIsProcessing(false);
+        setProcessingPlan(null);
         setStatusMessage(null);
         setErrorMessage(
           paymentId ? `Payment failed (${paymentId}): ${desc}` : `Payment failed: ${desc}`
@@ -474,45 +541,19 @@ export function RazorpayCheckoutPanel({
 
       rzp.open();
     } catch (err: any) {
-      setIsProcessing(false);
+      setProcessingPlan(null);
       setStatusMessage(null);
-      setErrorMessage(err?.message || 'Unable to start Razorpay checkout.');
+      setErrorMessage(err?.message || 'Unable to launch Razorpay checkout.');
     }
   };
 
-  const isPremium = Boolean(entitlement?.isPremium);
-  const connectedCount = entitlement?.connectedCount ?? 0;
-  const repoLimit = entitlement?.repositoryLimit ?? (isPremium ? 5 : 1);
-  const unlockedCount = entitlement?.unlockedCount ?? Math.min(connectedCount, repoLimit);
+  const currentTier: PlanTier = entitlement?.planTier || 'free';
+  const activeCount = entitlement?.activeReposCount ?? 0;
+  const frozenCount = entitlement?.frozenReposCount ?? 0;
+  const repoLimit = entitlement?.allowedRepoLimit ?? 1;
+  const isLifetimeOwner = Boolean(entitlement && entitlement.lifetimeSlotsTotal > 0);
+  const subStatus = entitlement?.subscriptionStatus || 'none';
   const parsedCustomPaise = Math.round((Number.parseFloat(customInrInput || '0') || 0) * 100);
-
-  const premiumBenefits = [
-    {
-      icon: Unlock,
-      title: 'Unlock up to 5 repositories',
-      detail: 'Expand from 1 free slot to 5 concurrent repositories immediately.',
-    },
-    {
-      icon: InfinityIcon,
-      title: 'One-time payment · Lifetime access',
-      detail: 'Pay ₹90 once — permanent entitlement with zero expiry dates.',
-    },
-    {
-      icon: CreditCard,
-      title: 'No recurring subscription',
-      detail: 'No monthly renewals, auto-debits, or hidden seat fees.',
-    },
-    {
-      icon: Zap,
-      title: 'Instant repository unlock',
-      detail: 'Slots 2–5 open right after server verification finishes.',
-    },
-    {
-      icon: Server,
-      title: 'Server + webhook verified reliability',
-      detail: 'Protected by HMAC-SHA256 verification and automatic recovery.',
-    },
-  ];
 
   return (
     <>
@@ -523,339 +564,268 @@ export function RazorpayCheckoutPanel({
       />
 
       <div className="space-y-5 font-sans">
-        {/* Top Plan & Repository Access Indicator Bar */}
+        {/* Top Entitlement & Slot Summary Bar */}
         <div className="rounded-xl border border-border bg-surface px-4 py-3.5 shadow-xs dark:bg-[#131A15] dark:border-[#243028] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
-                isPremium
+              className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${
+                currentTier !== 'free'
                   ? 'bg-forest/15 border-forest/35 text-forest dark:bg-[#1B3325] dark:border-[#346146] dark:text-[#7CE0A3]'
                   : 'bg-surface-subtle border-border text-text-secondary dark:bg-[#1A221D] dark:border-[#2E3C33] dark:text-[#C6CDC7]'
               }`}
             >
-              {isPremium ? <Crown className="w-4 h-4" /> : <Layers className="w-4 h-4" />}
+              {currentTier !== 'free' ? <Crown className="w-4 h-4" /> : <Layers className="w-4 h-4" />}
             </div>
 
             <div className="min-w-0 space-y-0.5">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs sm:text-sm font-semibold text-text-primary dark:text-white">
-                  {isPremium ? 'Premium Access Active' : 'Free Plan Active'}
+                  Current Plan: {entitlement?.planName || 'Free'}
                 </span>
-                <Badge variant={isPremium ? 'success' : 'neutral'} size="xs">
-                  {isPremium
-                    ? `${Math.min(connectedCount, 5)}/5 Repositories`
-                    : `${unlockedCount}/1 Repository Free`}
+                <Badge variant={currentTier === 'free' ? 'neutral' : 'success'} size="xs">
+                  {currentTier === 'lifetime_5'
+                    ? `${entitlement?.lifetimeSlotsUsed ?? activeCount} / 5 Lifetime Repos locked`
+                    : `${activeCount} / ${repoLimit} Active Repos used`}
                 </Badge>
+                {frozenCount > 0 && (
+                  <Badge variant="copper" size="xs" className="gap-1">
+                    <Snowflake className="w-2.5 h-2.5" />
+                    {frozenCount} Frozen
+                  </Badge>
+                )}
               </div>
-              <p className="text-[11px] sm:text-xs text-text-muted truncate">
-                {isPremium
-                  ? 'All 5 repository slots unlocked permanently.'
-                  : connectedCount > 1
-                  ? `1 free repository active (${connectedCount} connected; slots 2–5 locked until upgrade).`
-                  : 'Repository 1 unlocked · Repositories 2–5 locked until upgrade.'}
+              <p className="text-[11px] sm:text-xs text-text-muted">
+                {subStatus === 'active' && entitlement?.currentPeriodEnd ? (
+                  <>Active subscription · Renews {new Date(entitlement.currentPeriodEnd).toLocaleDateString()}</>
+                ) : subStatus === 'canceled' && entitlement?.currentPeriodEnd ? (
+                  <>Canceled · Active through {new Date(entitlement.currentPeriodEnd).toLocaleDateString()}</>
+                ) : isLifetimeOwner ? (
+                  <>Lifetime Deal active ({entitlement?.lifetimeSlotsTotal} permanent slots · No recurring fees)</>
+                ) : (
+                  <>Upgrade to Starter (3 repos), Pro (15 repos), or Lifetime (5 permanent repos).</>
+                )}
               </p>
             </div>
           </div>
 
-          {/* 5-Slot Micro-Visualizer */}
-          <div className="flex items-center gap-1.5 self-start sm:self-center shrink-0">
-            {[1, 2, 3, 4, 5].map((slotNum) => {
-              const unlocked = slotNum <= repoLimit;
-              return (
-                <span
-                  key={slotNum}
-                  title={
-                    unlocked
-                      ? `Repository ${slotNum}: Unlocked`
-                      : `Repository ${slotNum}: Locked (Premium)`
-                  }
-                  className={`inline-flex items-center justify-center w-6 h-6 rounded-md text-[10px] font-mono font-medium border transition-colors ${
-                    unlocked
-                      ? 'bg-forest/12 border-forest/35 text-forest dark:bg-[#1B3325] dark:border-[#346146] dark:text-[#86EFAC]'
-                      : 'bg-surface-subtle border-border text-text-muted dark:bg-[#171E19] dark:border-[#26322A] dark:text-[#7E8C82]'
-                  }`}
-                >
-                  {unlocked ? slotNum : <Lock className="w-2.5 h-2.5" />}
-                </span>
-              );
-            })}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {subStatus === 'active' && entitlement?.subscriptionId && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isCancelingSub}
+                onClick={handleCancelSubscription}
+                className="text-xs h-8 gap-1.5"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>{isCancelingSub ? 'Canceling…' : 'Cancel Subscription'}</span>
+              </Button>
+            )}
+
+            {(pendingOrderId || entitlement?.hasPendingPremiumOrder || errorMessage) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={Boolean(processingPlan) || isReconciling}
+                onClick={() => handleVerifyPendingStatus(pendingOrderId)}
+                className="text-xs h-8 gap-1.5"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isReconciling ? 'animate-spin' : ''}`} />
+                <span>Verify Payment Status</span>
+              </Button>
+            )}
           </div>
         </div>
 
-        {/* Main Plan Section */}
-        {isPremium ? (
-          /* PREMIUM ACTIVE CARD — calm, verified SaaS license presentation, NO redundant upgrade prompts */
-          <div className="rounded-xl border border-forest/40 bg-surface p-5 sm:p-6 shadow-[0_12px_32px_-16px_rgba(32,74,49,0.28)] dark:border-[#335C42] dark:bg-gradient-to-b dark:from-[#17241C] dark:to-[#121914] space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border/70 dark:border-[#26382D]">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-forest/15 border border-forest/30 flex items-center justify-center text-forest dark:bg-[#1E3A29] dark:border-[#3A6A4C] dark:text-[#86EFAC] shrink-0">
-                  <Crown className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base sm:text-lg font-bold text-text-primary dark:text-white">
-                      MarrowNode Premium
-                    </h2>
-                    <Badge variant="success" size="xs">
-                      Premium Active
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-text-secondary dark:text-[#A9B8AE] mt-0.5">
-                    Lifetime one-time license verified on your account.
-                  </p>
-                </div>
-              </div>
+        {/* 4-Column Responsive Pricing & Plan Comparison Grid */}
+        <div
+          className={`grid gap-4 items-stretch ${
+            compact
+              ? 'grid-cols-1 sm:grid-cols-2'
+              : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4'
+          }`}
+        >
+          {ORDERED_PRICING_PLANS.map((plan) => {
+            const isCurrentTier =
+              currentTier === plan.id &&
+              (plan.id === 'free' ||
+                plan.id === 'lifetime_5' ||
+                subStatus === 'active' ||
+                subStatus === 'canceled');
+            const isHighlighted = plan.id === 'pro_monthly' || plan.id === 'lifetime_5';
+            const alreadyOwnsLifetime = plan.id === 'lifetime_5' && isLifetimeOwner;
+            const isBusy = processingPlan === plan.id;
 
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-forest/10 border border-forest/25 text-xs font-mono font-semibold text-forest dark:bg-[#1A3123] dark:border-[#335C42] dark:text-[#86EFAC] self-start sm:self-center">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>5 / 5 Unlocked</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-lg bg-surface-subtle border border-border dark:bg-[#141D17] dark:border-[#243229]">
-                <span className="text-[11px] text-text-muted block">Plan Type</span>
-                <span className="font-semibold text-text-primary dark:text-white mt-0.5 block">
-                  One-Time Premium
-                </span>
-              </div>
-              <div className="p-3 rounded-lg bg-surface-subtle border border-border dark:bg-[#141D17] dark:border-[#243229]">
-                <span className="text-[11px] text-text-muted block">Repository Limit</span>
-                <span className="font-semibold text-text-primary dark:text-white mt-0.5 block font-mono">
-                  5 Repositories
-                </span>
-              </div>
-              <div className="p-3 rounded-lg bg-surface-subtle border border-border dark:bg-[#141D17] dark:border-[#243229]">
-                <span className="text-[11px] text-text-muted block">Billing Cycle</span>
-                <span className="font-semibold text-text-primary dark:text-white mt-0.5 block">
-                  Lifetime · No expiry
-                </span>
-              </div>
-              <div className="p-3 rounded-lg bg-surface-subtle border border-border dark:bg-[#141D17] dark:border-[#243229]">
-                <span className="text-[11px] text-text-muted block">Activated</span>
-                <span className="font-semibold text-text-primary dark:text-white mt-0.5 block">
-                  {entitlement?.premiumPurchasedAt
-                    ? new Date(entitlement.premiumPurchasedAt).toLocaleDateString()
-                    : 'Verified'}
-                </span>
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* FREE USER PRICING & CHECKOUT GRID */
-          <div className={compact ? 'space-y-4' : 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch'}>
-            {/* Left Comparison Card — Free Tier Reference (only in full mode) */}
-            {!compact && (
-              <div className="lg:col-span-5 rounded-xl border border-border bg-surface p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors hover:border-border-strong dark:bg-[#121814] dark:border-[#232F27] dark:hover:border-[#334439]">
-                <div className="space-y-5">
+            return (
+              <div
+                key={plan.id}
+                className={`relative rounded-xl border p-5 flex flex-col justify-between gap-4 transition-all duration-200 ${
+                  plan.id === 'pro_monthly'
+                    ? 'border-forest/55 bg-surface shadow-[0_12px_34px_-16px_rgba(32,74,49,0.34)] dark:border-[#3E6E4F] dark:bg-gradient-to-b dark:from-[#17251C] dark:to-[#121914] hover:border-forest'
+                    : plan.id === 'lifetime_5'
+                    ? 'border-copper/45 bg-surface shadow-[0_12px_34px_-16px_rgba(181,107,69,0.22)] dark:border-[#6A4A38] dark:bg-gradient-to-b dark:from-[#1D1A15] dark:to-[#121814] hover:border-copper/75'
+                    : 'border-border bg-surface dark:bg-[#121814] dark:border-[#243028] hover:border-border-strong dark:hover:border-[#34453A]'
+                }`}
+              >
+                <div className="space-y-4">
+                  {/* Card Header & Badge */}
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
-                        Starter Tier
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-text-muted block">
+                        {plan.id === 'free'
+                          ? 'Starter'
+                          : plan.billingType === 'recurring_monthly'
+                          ? 'Monthly Subscription'
+                          : 'One-Time Payment'}
                       </span>
-                      <h2 className="text-lg font-bold text-text-primary dark:text-white mt-0.5">
-                        Free Plan
-                      </h2>
+                      <h3 className="text-base font-bold text-text-primary dark:text-white mt-0.5 leading-snug">
+                        {plan.name}
+                      </h3>
                     </div>
-                    <Badge variant="neutral" size="xs">
-                      Current Plan
-                    </Badge>
+
+                    {plan.badge ? (
+                      <Badge
+                        variant={plan.id === 'lifetime_5' ? 'copper' : 'forest'}
+                        size="xs"
+                        className="shrink-0"
+                      >
+                        {plan.badge}
+                      </Badge>
+                    ) : isCurrentTier ? (
+                      <Badge variant="success" size="xs" className="shrink-0">
+                        Active
+                      </Badge>
+                    ) : null}
                   </div>
 
+                  {/* Price */}
                   <div className="flex items-baseline gap-1.5">
-                    <span className="text-3xl font-bold tracking-tight text-text-primary dark:text-white tabular-nums">
-                      ₹0
+                    <span className="text-3xl font-extrabold tracking-tight text-text-primary dark:text-white tabular-nums">
+                      ₹{plan.priceInr}
                     </span>
-                    <span className="text-xs text-text-muted">/ forever</span>
+                    <span className="text-xs text-text-muted">
+                      {plan.id === 'free'
+                        ? '/ forever'
+                        : plan.billingType === 'recurring_monthly'
+                        ? '/ month'
+                        : 'one-time'}
+                    </span>
                   </div>
 
-                  <p className="text-xs text-text-secondary dark:text-[#A4AEA6] leading-relaxed">
-                    Designed for exploring one codebase. Additional repository slots stay locked until you upgrade.
+                  <p className="text-xs text-text-secondary dark:text-[#A4AEA6] leading-relaxed min-h-[34px]">
+                    {plan.tagline}
                   </p>
 
-                  <div className="border-t border-border/80 dark:border-[#222D26] pt-4 space-y-2.5 text-xs">
-                    <div className="flex items-start gap-2.5 text-text-primary dark:text-[#E4E9E5]">
-                      <CheckCircle2 className="w-4 h-4 text-forest dark:text-[#7CE0A3] shrink-0 mt-0.5" />
-                      <span>Repository 1 unlocked permanently</span>
-                    </div>
-                    <div className="flex items-start gap-2.5 text-text-primary dark:text-[#E4E9E5]">
-                      <CheckCircle2 className="w-4 h-4 text-forest dark:text-[#7CE0A3] shrink-0 mt-0.5" />
-                      <span>Full AST architecture graph, Ask AI &amp; Onboarding</span>
-                    </div>
-                    <div className="flex items-start gap-2.5 text-text-muted dark:text-[#7F8B82]">
-                      <Lock className="w-4 h-4 text-copper/80 shrink-0 mt-0.5" />
-                      <span>Repositories 2, 3, 4 &amp; 5 locked</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-border/70 dark:border-[#222D26] text-[11px] text-text-muted">
-                  Upgrade anytime with a single ₹90 payment — your analyzed Repository 1 stays untouched.
-                </div>
-              </div>
-            )}
-
-            {/* Right Featured Card — MarrowNode Premium (₹90 One-Time) */}
-            <div
-              className={`${
-                compact ? 'w-full' : 'lg:col-span-7'
-              } relative rounded-xl border border-forest/45 bg-surface p-5 sm:p-7 shadow-[0_14px_38px_-14px_rgba(32,74,49,0.28)] transition-all duration-200 hover:border-forest dark:border-[#3A654A] dark:bg-gradient-to-b dark:from-[#17231C] dark:to-[#121914] dark:hover:border-[#538B67] flex flex-col justify-between gap-5`}
-            >
-              <div className="space-y-5">
-                {/* Plan Title & Badges */}
-                <div className="flex flex-wrap items-start justify-between gap-2.5">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono uppercase tracking-wider text-forest dark:text-[#86EFAC] font-semibold">
-                        <Crown className="w-3.5 h-3.5" />
-                        Recommended
-                      </span>
-                      <span className="text-border-strong dark:text-[#37483D]">·</span>
-                      <span className="text-[11px] font-medium text-text-muted">
-                        Lifetime License
-                      </span>
-                    </div>
-                    <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-text-primary dark:text-white">
-                      MarrowNode Premium
-                    </h2>
-                  </div>
-
-                  <Badge variant="forest" size="sm" className="font-medium shrink-0">
-                    One-Time · Lifetime
-                  </Badge>
-                </div>
-
-                {/* Pricing Hero */}
-                <div className="p-4 rounded-lg bg-surface-subtle/90 border border-border/80 dark:bg-[#111813]/90 dark:border-[#26362C] flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-4xl sm:text-[42px] font-extrabold tracking-tight text-text-primary dark:text-white leading-none tabular-nums">
-                        ₹90
-                      </span>
-                      <span className="text-xs font-medium text-text-secondary dark:text-[#B4BEB7]">
-                        INR · One-time payment
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-text-muted mt-1.5">
-                      No monthly subscription · No recurring billing · Pay once, keep forever
-                    </p>
-                  </div>
-
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-forest/10 border border-forest/25 text-[11px] font-semibold text-forest dark:bg-[#1B3325] dark:border-[#346146] dark:text-[#86EFAC]">
-                    <Unlock className="w-3 h-3" />
-                    <span>5 Repositories</span>
-                  </div>
-                </div>
-
-                {/* Structured Benefits List */}
-                <div className="space-y-2.5">
-                  {premiumBenefits.map((benefit) => {
-                    const Icon = benefit.icon;
-                    return (
-                      <div key={benefit.title} className="flex items-start gap-3">
-                        <div className="w-6 h-6 rounded-md bg-forest/10 border border-forest/20 flex items-center justify-center text-forest dark:bg-[#1C3224] dark:border-[#2F553D] dark:text-[#86EFAC] shrink-0 mt-0.5">
-                          <Icon className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs sm:text-[13px] font-medium text-text-primary dark:text-white">
-                            {benefit.title}
-                          </div>
-                          {!compact && (
-                            <div className="text-[11px] text-text-muted leading-snug">
-                              {benefit.detail}
-                            </div>
-                          )}
-                        </div>
+                  {/* Feature List */}
+                  <div className="pt-3 border-t border-border/70 dark:border-[#222E26] space-y-2 text-xs">
+                    {plan.features.map((feat) => (
+                      <div
+                        key={feat}
+                        className="flex items-start gap-2 text-text-primary dark:text-[#DCE3DD]"
+                      >
+                        <CheckCircle2
+                          className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                            plan.id === 'lifetime_5'
+                              ? 'text-copper dark:text-[#E69E7B]'
+                              : 'text-forest dark:text-[#7CE0A3]'
+                          }`}
+                        />
+                        <span className="leading-snug">{feat}</span>
                       </div>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              {/* CTA & Trust Footer */}
-              <div className="space-y-3 pt-2 border-t border-border/70 dark:border-[#24342A]">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="lg"
-                    disabled={isProcessing || isReconciling}
-                    onClick={() =>
-                      launchCheckout({
-                        planId: 'premium',
-                        planName: 'Premium',
-                        amountPaise: PREMIUM_PRICE_PAISE,
-                        description:
-                          'MarrowNode Premium — Lifetime 5 Repository Access (One-Time)',
-                      })
-                    }
-                    className="w-full sm:flex-1 h-11 px-5 text-sm font-semibold rounded-lg bg-charcoal hover:bg-charcoal/90 text-white dark:bg-[#2E6F4E] dark:hover:bg-[#37825C] dark:border-[#4B9B72] shadow-sm hover:-translate-y-[1px] active:translate-y-0 transition-all duration-150 gap-2"
-                  >
-                    {isProcessing ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Preparing Checkout...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-4 h-4 shrink-0" />
-                        <span>Upgrade to Premium — ₹90</span>
-                        <ArrowRight className="w-4 h-4 shrink-0" />
-                      </>
-                    )}
-                  </Button>
-
-                  {(pendingOrderId || entitlement?.hasPendingPremiumOrder || errorMessage) && (
+                {/* Action Button */}
+                <div className="pt-2">
+                  {plan.id === 'free' ? (
                     <Button
                       type="button"
                       variant="outline"
-                      size="lg"
-                      disabled={isProcessing || isReconciling}
-                      onClick={() => handleVerifyPendingStatus(pendingOrderId)}
-                      className="w-full sm:w-auto h-11 px-4 text-xs font-medium rounded-lg gap-1.5 transition-all active:scale-[0.99]"
+                      size="md"
+                      disabled
+                      className="w-full h-10 text-xs font-medium rounded-lg"
                     >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${isReconciling ? 'animate-spin' : ''}`}
-                      />
-                      <span>Verify Payment Status</span>
+                      {currentTier === 'free' ? 'Current Plan (1 Repo)' : 'Free Base Tier'}
+                    </Button>
+                  ) : alreadyOwnsLifetime ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="md"
+                      disabled
+                      className="w-full h-10 text-xs font-semibold rounded-lg border-forest/40 text-forest dark:text-[#86EFAC]"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                      5 Lifetime Slots Active
+                    </Button>
+                  ) : isCurrentTier && subStatus === 'active' ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="md"
+                      disabled
+                      className="w-full h-10 text-xs font-semibold rounded-lg border-forest/40 text-forest dark:text-[#86EFAC]"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                      Current Plan Active
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant={isHighlighted ? 'primary' : 'secondary'}
+                      size="md"
+                      disabled={Boolean(processingPlan) || isReconciling}
+                      onClick={() => launchPlanCheckout(plan.id)}
+                      className={`w-full h-10 text-xs font-semibold rounded-lg transition-all gap-1.5 ${
+                        plan.id === 'pro_monthly'
+                          ? 'bg-charcoal text-white dark:bg-[#2E6F4E] dark:hover:bg-[#37825C] dark:border-[#4B9B72]'
+                          : plan.id === 'lifetime_5'
+                          ? 'bg-copper text-white hover:bg-copper-hover border border-copper'
+                          : 'dark:bg-[#1E2C23] dark:hover:bg-[#27382D]'
+                      }`}
+                    >
+                      {isBusy ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Opening Razorpay…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {plan.id === 'lifetime_5'
+                              ? 'Get Lifetime — ₹999'
+                              : `Choose ${plan.shortName} — ₹${plan.priceInr}/mo`}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                        </>
+                      )}
                     </Button>
                   )}
                 </div>
-
-                {isAuthenticated === false && (
-                  <div className="p-2.5 rounded-lg bg-surface-subtle border border-border dark:bg-[#151D18] dark:border-[#27362C] flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-text-secondary dark:text-[#A9B5AD]">
-                      Sign in first so your ₹90 license binds to your GitHub account.
-                    </span>
-                    <Link
-                      href="/auth"
-                      className="font-semibold text-forest hover:underline dark:text-[#86EFAC] shrink-0"
-                    >
-                      Sign in →
-                    </Link>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] text-text-muted pt-1">
-                  <span className="inline-flex items-center gap-1">
-                    <Lock className="w-3 h-3 text-forest dark:text-[#7CE0A3]" />
-                    Secured by Razorpay
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3 text-forest dark:text-[#7CE0A3]" />
-                    HMAC-SHA256 Verified
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Zap className="w-3 h-3 text-forest dark:text-[#7CE0A3]" />
-                    Instant 5-Repo Unlock
-                  </span>
-                </div>
               </div>
-            </div>
+            );
+          })}
+        </div>
+
+        {/* Auth Reminder & Status Banners */}
+        {isAuthenticated === false && (
+          <div className="p-3 rounded-xl bg-surface border border-border dark:bg-[#151D18] dark:border-[#27362C] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-text-secondary dark:text-[#A9B5AD]">
+              Sign in with GitHub before upgrading so your plan &amp; repository slots bind directly to your account.
+            </span>
+            <Link
+              href="/auth"
+              className="font-semibold text-forest hover:underline dark:text-[#86EFAC] shrink-0"
+            >
+              Sign in →
+            </Link>
           </div>
         )}
 
-        {/* Live Status / Error / Verified Banners */}
         {statusMessage && (
           <div className="p-3.5 rounded-xl border border-forest/35 bg-forest/8 text-xs text-forest dark:bg-[#14251B] dark:border-[#2E4E39] dark:text-[#86EFAC] flex items-center gap-2.5">
             <Loader2 className="w-4 h-4 animate-spin shrink-0" />
@@ -893,9 +863,7 @@ export function RazorpayCheckoutPanel({
               <div className="flex items-center gap-2 text-sm font-semibold text-forest dark:text-[#86EFAC]">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>
-                  {verifiedPayment.premiumUnlocked
-                    ? 'Payment Verified — All 5 Repositories Unlocked!'
-                    : 'Test Payment Verified & Confirmed'}
+                  Payment Verified — {verifiedPayment.planLabel} Active ({verifiedPayment.unlockedLimit} Repositories Unlocked)
                 </span>
               </div>
               <Badge variant="success" size="xs">
@@ -904,7 +872,7 @@ export function RazorpayCheckoutPanel({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
               <div className="p-2.5 rounded-lg bg-surface/70 dark:bg-[#101A14] border border-forest/20">
-                <span className="text-[11px] text-text-muted block">Order ID</span>
+                <span className="text-[11px] text-text-muted block">Order / Subscription ID</span>
                 <code className="font-mono text-text-primary dark:text-white break-all">
                   {verifiedPayment.orderId}
                 </code>
@@ -922,16 +890,16 @@ export function RazorpayCheckoutPanel({
                 </span>
               </div>
               <div className="p-2.5 rounded-lg bg-surface/70 dark:bg-[#101A14] border border-forest/20">
-                <span className="text-[11px] text-text-muted block">Plan</span>
-                <span className="font-medium text-text-primary dark:text-white">
-                  {verifiedPayment.planLabel}
+                <span className="text-[11px] text-text-muted block">Active Limit</span>
+                <span className="font-semibold text-text-primary dark:text-white">
+                  {verifiedPayment.unlockedLimit} Repositories
                 </span>
               </div>
             </div>
           </div>
         )}
 
-        {/* Developer Gateway / Custom Test Checkout (₹10 default preserved cleanly) */}
+        {/* Preserved Developer Gateway / Custom Test Checkout (₹10 default) */}
         {!compact && (
           <div className="rounded-xl border border-border bg-surface overflow-hidden dark:bg-[#121814] dark:border-[#232F27]">
             <button
@@ -952,7 +920,7 @@ export function RazorpayCheckoutPanel({
                     </Badge>
                   </div>
                   <p className="text-[11px] text-text-muted truncate">
-                    Verify live Razorpay modal &amp; signature verification with a custom INR amount.
+                    Verify live Razorpay modal &amp; HMAC signature verification with a custom test charge.
                   </p>
                 </div>
               </div>
@@ -993,17 +961,8 @@ export function RazorpayCheckoutPanel({
                     type="button"
                     variant="secondary"
                     size="md"
-                    disabled={isProcessing || isReconciling}
-                    onClick={() =>
-                      launchCheckout({
-                        planId: 'custom',
-                        planName: 'MarrowNode Test Payment',
-                        amountPaise: parsedCustomPaise,
-                        description: `MarrowNode Test Checkout (${formatInr(
-                          Math.max(0, parsedCustomPaise)
-                        )})`,
-                      })
-                    }
+                    disabled={Boolean(processingPlan) || isReconciling}
+                    onClick={() => launchPlanCheckout('custom', parsedCustomPaise)}
                     className="w-full sm:w-auto h-9 gap-1.5 text-xs font-medium rounded-md transition-transform active:scale-[0.98]"
                   >
                     <CreditCard className="w-3.5 h-3.5" />
@@ -1015,30 +974,28 @@ export function RazorpayCheckoutPanel({
           </div>
         )}
 
-        {/* Authenticated Payment History & Recovery */}
+        {/* Authenticated Payment History */}
         {showHistory && (
           <Card className="rounded-xl overflow-hidden">
             <CardHeader className="bg-surface-subtle dark:bg-[#17201B] py-3 px-4">
               <div className="flex items-center justify-between w-full gap-2">
                 <div className="flex items-center gap-2">
                   <Receipt className="w-4 h-4 text-forest dark:text-[#88B094]" />
-                  <CardTitle>Checkout &amp; Payment History</CardTitle>
+                  <CardTitle>Billing &amp; Transaction History</CardTitle>
                 </div>
                 <div className="flex items-center gap-2">
                   {loadingHistory && <Loader2 className="w-3.5 h-3.5 animate-spin text-text-muted" />}
-                  {!isPremium && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={isReconciling}
-                      onClick={() => handleVerifyPendingStatus(pendingOrderId)}
-                      className="text-xs gap-1"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${isReconciling ? 'animate-spin' : ''}`} />
-                      <span>Refresh Status</span>
-                    </Button>
-                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isReconciling}
+                    onClick={() => handleVerifyPendingStatus(pendingOrderId)}
+                    className="text-xs gap-1"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isReconciling ? 'animate-spin' : ''}`} />
+                    <span>Verify Status</span>
+                  </Button>
                 </div>
               </div>
             </CardHeader>
@@ -1059,7 +1016,7 @@ export function RazorpayCheckoutPanel({
                           {item.planName || 'MarrowNode Checkout'} · {formatInr(item.amount)}
                         </div>
                         <div className="text-[11px] font-mono text-text-muted break-all">
-                          Order: {item.orderId}
+                          {item.subscriptionId ? `Sub: ${item.subscriptionId}` : `Order: ${item.orderId}`}
                           {item.razorpayPaymentId ? ` · Payment: ${item.razorpayPaymentId}` : ''}
                         </div>
                         {item.failureReason && item.status !== 'paid' && (
@@ -1068,8 +1025,7 @@ export function RazorpayCheckoutPanel({
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {(item.status === 'created' || item.status === 'pending') &&
-                          item.planId === 'premium' &&
-                          !isPremium && (
+                          item.planId !== 'custom' && (
                             <Button
                               type="button"
                               variant="outline"

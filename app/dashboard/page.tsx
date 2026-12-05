@@ -445,6 +445,27 @@ export default function DashboardPage() {
     }
   };
 
+  const handleSwapFreeRepo = async (targetProjectId: string) => {
+    try {
+      const res = await fetch('/api/projects/swap-active', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: targetProjectId }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setAnalysisError(err?.error || 'Unable to swap active free repository.');
+        return;
+      }
+      const data = await res.json();
+      if (data.entitlement) setEntitlement(data.entitlement);
+      if (data.slots) setSlots(data.slots);
+      await fetchDashboardData(targetProjectId);
+    } catch (err: any) {
+      setAnalysisError(err?.message || 'Unable to swap active free repository.');
+    }
+  };
+
   const handleEntitlementUpdated = async (
     nextEntitlement: EntitlementSummary,
     nextSlots?: RepositorySlotInfo[] | null
@@ -671,6 +692,7 @@ export default function DashboardPage() {
                     slots={slots}
                     selectedProjectId={selectedProjectId}
                     onSelectProject={handleSelectProject}
+                    onSwapFreeRepo={handleSwapFreeRepo}
                     onConnectRepo={() => setShowRepoModal(true)}
                     onUpgradeClick={() => setShowUpgradeModal(true)}
                   />
@@ -757,6 +779,7 @@ export default function DashboardPage() {
                     slots={slots}
                     selectedProjectId={selectedProject?.id}
                     onSelectProject={handleSelectProject}
+                    onSwapFreeRepo={handleSwapFreeRepo}
                     onConnectRepo={() => setShowRepoModal(true)}
                     onUpgradeClick={() => setShowUpgradeModal(true)}
                   />
@@ -1209,7 +1232,7 @@ export default function DashboardPage() {
             if (e.target === e.currentTarget) setShowUpgradeModal(false);
           }}
         >
-          <div className="w-full sm:max-w-xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-xl shadow-2xl relative bg-surface dark:bg-[#121814] border border-border dark:border-[#28352C] p-4 sm:p-5 space-y-3.5 animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
+          <div className="w-full sm:max-w-5xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-xl shadow-2xl relative bg-surface dark:bg-[#121814] border border-border dark:border-[#28352C] p-4 sm:p-6 space-y-4 animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
             <div className="flex items-center justify-between px-0.5 pb-1 border-b border-border/70 dark:border-[#243028]">
               <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
                 Upgrade Repository Access

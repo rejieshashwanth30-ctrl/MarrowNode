@@ -43,6 +43,13 @@ export async function GET(request: NextRequest) {
         ...proj,
         slotNumber: slot?.slotNumber ?? 1,
         isLocked: slot?.isLocked ?? false,
+        repoStatus: slot?.status ?? 'active',
+        accessSource: slot?.accessSource ?? 'free_slot',
+        accessType: slot?.accessType ?? 'standard',
+        isLifetimeLocked: slot?.isLifetimeLocked ?? false,
+        withinGracePeriod: slot?.withinGracePeriod ?? false,
+        isPermanentlyLocked: slot?.isPermanentlyLocked ?? false,
+        gracePeriodEndsAt: slot?.gracePeriodEndsAt ?? null,
       };
     });
 

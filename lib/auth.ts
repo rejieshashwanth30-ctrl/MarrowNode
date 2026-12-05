@@ -95,15 +95,21 @@ export function sanitizeProfileForClient<T extends Record<string, any> | null | 
   if (!profile) return null;
   const conn = profile.githubConnection;
   const isPremium = Boolean(profile.isPremium);
+  const planTier = profile.planTier || (isPremium ? 'lifetime_5' : 'free');
+  const subscriptionStatus = profile.subscriptionStatus || 'none';
   return {
     id: profile.id,
     supabaseUserId: profile.supabaseUserId,
     email: profile.email,
     displayName: profile.displayName || profile.email?.split('@')[0] || 'Developer',
     avatarUrl: profile.avatarUrl || null,
-    planType: isPremium ? 'PREMIUM' : 'FREE',
+    planTier,
+    subscriptionStatus,
+    currentPeriodEnd: profile.currentPeriodEnd || null,
+    lifetimeSlotsTotal: Number(profile.lifetimeSlotsTotal || 0),
+    planType: isPremium || planTier !== 'free' ? planTier.toUpperCase() : 'FREE',
     isPremium,
-    repositoryLimit: isPremium ? Math.max(5, Number(profile.repositoryLimit || 5)) : 1,
+    repositoryLimit: Number(profile.repositoryLimit || (isPremium ? 5 : 1)),
     premiumPurchasedAt: profile.premiumPurchasedAt || null,
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,

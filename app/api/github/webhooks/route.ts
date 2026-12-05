@@ -5,6 +5,7 @@ import {
   verifyGitHubWebhookSignature,
 } from '@/lib/security/webhook-crypto';
 import { runPullRequestCheckFromWebhook } from '@/lib/services/pr-check';
+import { assertProjectUnlocked } from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -104,6 +105,33 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  if (event === 'push') {
+    const results = await Promise.all(
+      verifiedProjects.map(async (proj) => {
+        try {
+          await assertProjectUnlocked(proj.ownerId, proj.id, 'webhook');
+          return {
+            projectId: proj.id,
+            status: 'eligible_for_sync',
+          };
+        } catch (err: any) {
+          return {
+            projectId: proj.id,
+            status: 'blocked_frozen',
+            code: err?.code || 'REPOSITORY_FROZEN',
+            message: err?.message || 'Repository frozen — upgrade plan to resume git push re-indexing.',
+          };
+        }
+      })
+    );
+    return NextResponse.json({
+      ok: true,
+      event: 'push',
+      deliveryId,
+      results,
+    });
+  }
+
   if (event !== 'pull_request') {
     return NextResponse.json({
       ok: true,
@@ -131,6 +159,7 @@ export async function POST(request: NextRequest) {
   const results = await Promise.all(
     verifiedProjects.map(async (proj) => {
       try {
+        await assertProjectUnlocked(proj.ownerId, proj.id, 'webhook');
         const res = await runPullRequestCheckFromWebhook({
           projectId: proj.id,
           prNumber,
