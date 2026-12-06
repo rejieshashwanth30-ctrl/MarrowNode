@@ -53,7 +53,7 @@ export function Topbar({
   gitHubTokenExpired = false,
 }: TopbarProps) {
   const { resolvedTheme, setTheme } = useTheme();
-  const { canInstall, isStandalone, promptInstall } = usePwa();
+  const { canInstall, isStandalone, platformHint, promptInstall } = usePwa();
   const [dropdownOpen, setDropdownOpen] = React.useState(false);
 
   const toggleTheme = () => {
@@ -64,7 +64,7 @@ export function Topbar({
   const projectName = project?.name || 'No project connected';
 
   return (
-    <header className="h-14 bg-surface border-b border-border px-3.5 sm:px-6 flex items-center justify-between gap-2.5 shrink-0 select-none font-sans dark:bg-[#131815] dark:border-[#212A24]">
+    <header className="h-14 bg-surface border-b border-border pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:px-6 flex items-center justify-between gap-2.5 shrink-0 select-none font-sans dark:bg-[#131815] dark:border-[#212A24]">
       {/* Left: Mobile hamburger & repo breadcrumbs */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
@@ -210,7 +210,7 @@ export function Topbar({
           ) : null
         )}
 
-        {/* Subtle Install App action when browser exposes valid install capability */}
+        {/* Subtle Install App action when browser exposes valid install capability (or iOS guide) */}
         {canInstall && !isStandalone && (
           <button
             type="button"
@@ -218,11 +218,13 @@ export function Topbar({
               void promptInstall();
             }}
             aria-label="Install MarrowNode"
-            title="Install MarrowNode as an app"
-            className="flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-medium text-forest bg-forest/10 border border-forest/30 rounded hover:bg-forest/15 transition-colors dark:text-[#9AC6A7] dark:bg-forest/20 dark:border-[#3D5947] whitespace-nowrap"
+            title={platformHint === 'ios' ? 'Install MarrowNode on iPhone / iPad' : 'Install MarrowNode as an app'}
+            className="flex items-center gap-1.5 h-8 px-2.5 text-xs font-sans font-medium text-forest bg-forest/10 border border-forest/30 rounded-md hover:bg-forest/15 transition-colors dark:text-[#9AC6A7] dark:bg-forest/20 dark:border-[#3D5947] whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">Install App</span>
+            <span className="hidden sm:inline">
+              {platformHint === 'ios' ? 'Install MarrowNode' : 'Install App'}
+            </span>
             <span className="sm:hidden">Install</span>
           </button>
         )}

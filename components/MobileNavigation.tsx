@@ -7,6 +7,7 @@ import { DashboardView } from '@/components/Sidebar';
 import { MarrowNodeLogo } from '@/components/MarrowNodeLogo';
 import { createClient } from '@/utils/supabase/client';
 import { clearPwaCachesOnSignOut } from '@/lib/pwa/helpers';
+import { usePwa } from '@/components/PwaProvider';
 import {
   LayoutDashboard,
   FolderTree,
@@ -24,6 +25,7 @@ import {
   GitPullRequest,
   Plug,
   Lock,
+  Download,
 } from 'lucide-react';
 
 interface MobileNavigationProps {
@@ -58,6 +60,7 @@ export function MobileNavigation({
   user,
 }: MobileNavigationProps) {
   const router = useRouter();
+  const { canInstall, isStandalone, promptInstall } = usePwa();
 
   const handleSignOut = async () => {
     try {
@@ -238,6 +241,23 @@ export function MobileNavigation({
 
             {/* User Profile & GitHub */}
             <div className="border-t border-border pt-3 space-y-2 dark:border-[#2C3930] text-xs font-sans">
+              {canInstall && !isStandalone && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    void promptInstall();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-md bg-forest/10 border border-forest/30 text-forest dark:bg-forest/20 dark:border-[#3D5947] dark:text-[#9AC6A7] flex items-center justify-between font-medium hover:bg-forest/15 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span>Install MarrowNode</span>
+                  </span>
+                  <span className="text-[11px] opacity-80">App</span>
+                </button>
+              )}
+
               <div className="px-2.5 py-1.5 rounded bg-surface-subtle border border-border flex items-center justify-between dark:bg-[#1A221D] dark:border-[#2C3930]">
                 <div className="flex items-center gap-1.5 truncate text-text-muted">
                   <Github className="w-3.5 h-3.5 text-text-primary dark:text-white shrink-0" />

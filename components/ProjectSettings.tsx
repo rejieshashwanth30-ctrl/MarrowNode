@@ -58,7 +58,7 @@ export function ProjectSettings({
   onNavigateToMcp,
 }: ProjectSettingsProps) {
   const { theme, setTheme } = useTheme();
-  const { isStandalone, canInstall, platformHint, promptInstall } = usePwa();
+  const { isStandalone, canInstall, platformHint, isIosSafari, promptInstall } = usePwa();
   const [activeTab, setActiveTab] = useState<'general' | 'analysis' | 'github' | 'mcp' | 'billing' | 'appearance' | 'app'>('general');
   const [savedNotice, setSavedNotice] = useState(false);
   const [projectName, setProjectName] = useState(project?.name || '');
@@ -580,7 +580,7 @@ export function ProjectSettings({
               </p>
 
               {canInstall && !isStandalone && (
-                <div>
+                <div className="space-y-2">
                   <Button
                     type="button"
                     variant="primary"
@@ -593,6 +593,13 @@ export function ProjectSettings({
                     <Download className="w-3.5 h-3.5" />
                     <span>Install MarrowNode</span>
                   </Button>
+                  {platformHint === 'ios' && (
+                    <p className="text-[11px] text-text-muted leading-relaxed">
+                      {isIosSafari
+                        ? 'Tap above to follow the quick 3-step Safari Add to Home Screen guide.'
+                        : 'For the best installation experience, open MarrowNode in Safari.'}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -634,7 +641,7 @@ export function ProjectSettings({
                         iPhone / iPad
                       </div>
                       <p className="text-text-muted">
-                        Use Share → Add to Home Screen when supported.
+                        Open in Safari, then tap Share → Add to Home Screen → Add.
                       </p>
                     </div>
                   )}

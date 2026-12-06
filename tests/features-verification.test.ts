@@ -80,6 +80,11 @@ import { validateProjectPath, sanitizeMcpOutput } from '../lib/mcp/security';
 import { deriveMcpConnectionStatus } from '../lib/mcp/status';
 import manifest from '../app/manifest';
 import {
+  detectInstallPlatform,
+  detectIosBrowser,
+  isIosSafariBrowser,
+} from '../lib/pwa/helpers';
+import {
   invalidateProjectContextCache,
   verifyProjectFreshness,
 } from '../lib/services/project-context';
@@ -2933,6 +2938,64 @@ test('MarrowNode PWA: Manifest spec, square PNG icons, SW auth/API bypass, and i
   const sidebarSrc = fs.readFileSync(path.join(repoRoot, 'components', 'Sidebar.tsx'), 'utf8');
   assert.ok(sidebarSrc.includes('clearPwaCachesOnSignOut'));
   assert.ok(sidebarSrc.includes("id: 'mcp'"), 'Existing MCP sidebar entry must remain intact');
+
+  // 5. iOS device & Safari detection + non-intrusive Safari guide assertions
+  assert.ok(layoutSrc.includes('apple-touch-icon.png'));
+  assert.ok(layoutSrc.includes("viewportFit: 'cover'"));
+  assert.equal(
+    detectInstallPlatform({
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+    }),
+    'ios'
+  );
+  assert.equal(
+    detectInstallPlatform({
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15',
+      platform: 'MacIntel',
+      maxTouchPoints: 5,
+    }),
+    'ios'
+  );
+  assert.equal(
+    detectInstallPlatform({
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15',
+      platform: 'MacIntel',
+      maxTouchPoints: 0,
+    }),
+    'desktop'
+  );
+  assert.equal(
+    detectInstallPlatform({
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/125.0.0.0 Mobile Safari/537.36',
+      platform: 'Linux armv8l',
+      maxTouchPoints: 5,
+    }),
+    'android'
+  );
+  assert.equal(
+    isIosSafariBrowser({
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+    }),
+    true
+  );
+  assert.equal(
+    detectIosBrowser({
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/125.0.0.0 Mobile/15E148 Safari/604.1',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+    }),
+    'chrome'
+  );
+
+  const pwaProviderSrc = fs.readFileSync(path.join(repoRoot, 'components', 'PwaProvider.tsx'), 'utf8');
+  assert.ok(pwaProviderSrc.includes('Tap the Share button in Safari'));
+  assert.ok(pwaProviderSrc.includes('Add to Home Screen'));
+  assert.ok(pwaProviderSrc.includes('For the best installation experience, open MarrowNode in Safari.'));
+  assert.ok(pwaProviderSrc.includes('env(safe-area-inset-bottom)'));
 });
 
 // =========================================================================

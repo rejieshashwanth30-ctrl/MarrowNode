@@ -7,6 +7,7 @@ import { MarrowNodeLogo } from '@/components/MarrowNodeLogo';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useTheme } from '@/components/ThemeProvider';
+import { usePwa } from '@/components/PwaProvider';
 import { createClient } from '@/utils/supabase/client';
 import { isRunningStandalone } from '@/lib/pwa/helpers';
 import {
@@ -28,11 +29,13 @@ import {
   X as CloseIcon,
   Compass,
   CheckCircle2,
+  Download,
 } from 'lucide-react';
 
 export default function LandingPage() {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
+  const { canInstall, isStandalone, platformHint, promptInstall } = usePwa();
   const [activePreviewTab, setActivePreviewTab] = useState<'overview' | 'intelligence' | 'architecture'>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -150,6 +153,22 @@ export default function LandingPage() {
 
           {/* Action CTAs */}
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            {canInstall && !isStandalone && (
+              <button
+                type="button"
+                onClick={() => {
+                  void promptInstall();
+                }}
+                aria-label="Install MarrowNode"
+                title={platformHint === 'ios' ? 'Install MarrowNode on iPhone / iPad' : 'Install MarrowNode'}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-md border border-forest/30 bg-forest/10 text-forest hover:bg-forest/15 transition-colors dark:text-[#9AC6A7] dark:bg-forest/20 dark:border-[#3D5947] whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Install MarrowNode</span>
+                <span className="sm:hidden">Install</span>
+              </button>
+            )}
+
             <button
               onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
               className="p-2 text-text-muted hover:text-text-primary rounded transition-colors dark:text-[#C6CDC7] dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
@@ -211,7 +230,7 @@ export default function LandingPage() {
             >
               Pricing &amp; Checkout
             </Link>
-            <div className="pt-2 border-t border-border dark:border-border-dark flex items-center justify-between">
+            <div className="pt-2 border-t border-border dark:border-border-dark flex items-center justify-between gap-2">
               <Link
                 href="/auth"
                 className="flex items-center gap-2 py-1 text-xs text-text-primary dark:text-white font-medium"
@@ -219,6 +238,19 @@ export default function LandingPage() {
                 <Github className="w-3.5 h-3.5" />
                 <span>Continue with GitHub</span>
               </Link>
+              {canInstall && !isStandalone && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void promptInstall();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium text-forest bg-forest/10 border border-forest/30 dark:text-[#9AC6A7]"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Install App</span>
+                </button>
+              )}
             </div>
           </div>
         )}
