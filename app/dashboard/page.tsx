@@ -701,14 +701,14 @@ export default function DashboardPage() {
                 {/* Initial Blank Coverage Indicator */}
                 <ContextCoverageWidget coverage={null} />
 
-                {/* Clean Unanalyzed Telemetry Cards */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 font-sans">
-                  <div className="p-3.5 rounded bg-surface border border-border dark:bg-[#151C17] dark:border-border-dark">
-                    <div className="flex items-center justify-between text-text-muted mb-1">
-                      <span className="text-[11px] uppercase tracking-wider font-medium">Files analyzed</span>
-                      <FileCode2 className="w-3.5 h-3.5 text-forest" />
+                {/* Clean Unanalyzed Metric Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-border border border-border rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(20,23,21,0.03)] dark:bg-[#242D27] dark:border-[#242D27] font-sans">
+                  <div className="p-4 sm:p-5 bg-surface dark:bg-[#131815]">
+                    <div className="flex items-center justify-between text-text-muted mb-2">
+                      <span className="text-xs font-medium">Files analyzed</span>
+                      <FileCode2 className="w-3.5 h-3.5 text-text-subtle" />
                     </div>
-                    <div className="text-xl sm:text-2xl font-bold text-text-primary dark:text-white">
+                    <div className="text-2xl sm:text-[26px] font-semibold tracking-tight text-text-primary dark:text-[#EFF2EE] tabular-nums">
                       0
                     </div>
                     <div className="text-xs text-text-muted mt-1">
@@ -716,12 +716,12 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded bg-surface border border-border dark:bg-[#151C17] dark:border-border-dark">
-                    <div className="flex items-center justify-between text-text-muted mb-1">
-                      <span className="text-[11px] uppercase tracking-wider font-medium">Project areas</span>
-                      <Network className="w-3.5 h-3.5 text-forest" />
+                  <div className="p-4 sm:p-5 bg-surface dark:bg-[#131815]">
+                    <div className="flex items-center justify-between text-text-muted mb-2">
+                      <span className="text-xs font-medium">Project areas</span>
+                      <Network className="w-3.5 h-3.5 text-text-subtle" />
                     </div>
-                    <div className="text-xl sm:text-2xl font-bold text-text-primary dark:text-white">
+                    <div className="text-2xl sm:text-[26px] font-semibold tracking-tight text-text-primary dark:text-[#EFF2EE] tabular-nums">
                       0
                     </div>
                     <div className="text-xs text-text-muted mt-1">
@@ -729,12 +729,12 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded bg-surface border border-border dark:bg-[#151C17] dark:border-border-dark">
-                    <div className="flex items-center justify-between text-text-muted mb-1">
-                      <span className="text-[11px] uppercase tracking-wider font-medium">Recent commits</span>
-                      <GitCommit className="w-3.5 h-3.5 text-copper" />
+                  <div className="p-4 sm:p-5 bg-surface dark:bg-[#131815]">
+                    <div className="flex items-center justify-between text-text-muted mb-2">
+                      <span className="text-xs font-medium">Recent commits</span>
+                      <GitCommit className="w-3.5 h-3.5 text-text-subtle" />
                     </div>
-                    <div className="text-xl sm:text-2xl font-bold text-text-primary dark:text-white">
+                    <div className="text-2xl sm:text-[26px] font-semibold tracking-tight text-text-primary dark:text-[#EFF2EE] tabular-nums">
                       0
                     </div>
                     <div className="text-xs text-text-muted mt-1">
@@ -742,12 +742,12 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded bg-surface border border-border dark:bg-[#151C17] dark:border-border-dark">
-                    <div className="flex items-center justify-between text-text-muted mb-1">
-                      <span className="text-[11px] uppercase tracking-wider font-medium">Project evidence</span>
-                      <ShieldCheck className="w-3.5 h-3.5 text-forest" />
+                  <div className="p-4 sm:p-5 bg-surface dark:bg-[#131815]">
+                    <div className="flex items-center justify-between text-text-muted mb-2">
+                      <span className="text-xs font-medium">Project evidence</span>
+                      <ShieldCheck className="w-3.5 h-3.5 text-text-subtle" />
                     </div>
-                    <div className="text-xl sm:text-2xl font-bold text-text-primary dark:text-white">
+                    <div className="text-2xl sm:text-[26px] font-semibold tracking-tight text-text-primary dark:text-[#EFF2EE] tabular-nums">
                       0
                     </div>
                     <div className="text-xs text-text-muted mt-1">
@@ -811,14 +811,14 @@ export default function DashboardPage() {
                   </div>
                 )}
 
-                {/* 2. Key Project Summary Cards */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 font-sans">
-                  <div className="p-3.5 rounded bg-surface border border-border dark:bg-[#151C17] dark:border-border-dark">
-                    <div className="flex items-center justify-between text-text-muted mb-1">
-                      <span className="text-[11px] uppercase tracking-wider font-medium">Files analyzed</span>
-                      <FileCode2 className="w-3.5 h-3.5 text-forest" />
+                {/* 2. Key Project Summary Metrics */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-border border border-border rounded-lg overflow-hidden shadow-[0_1px_2px_rgba(20,23,21,0.03)] dark:bg-[#242D27] dark:border-[#242D27] font-sans">
+                  <div className="p-4 sm:p-5 bg-surface dark:bg-[#131815]">
+                    <div className="flex items-center justify-between text-text-muted mb-2">
+                      <span className="text-xs font-medium">Files analyzed</span>
+                      <FileCode2 className="w-3.5 h-3.5 text-forest dark:text-[#7FB093]" />
                     </div>
-                    <div className="text-xl sm:text-2xl font-bold text-text-primary dark:text-white">
+                    <div className="text-2xl sm:text-[26px] font-semibold tracking-tight text-text-primary dark:text-[#EFF2EE] tabular-nums">
                       {projectContext?.coverage?.files
                         ? `${projectContext.coverage.files.parsed} / ${projectContext.coverage.files.source}`
                         : (latestAnalysis?.filesAnalyzed ?? 0)}
@@ -830,12 +830,12 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded bg-surface border border-border dark:bg-[#151C17] dark:border-border-dark">
-                    <div className="flex items-center justify-between text-text-muted mb-1">
-                      <span className="text-[11px] uppercase tracking-wider font-medium">File connections</span>
-                      <Network className="w-3.5 h-3.5 text-forest" />
+                  <div className="p-4 sm:p-5 bg-surface dark:bg-[#131815]">
+                    <div className="flex items-center justify-between text-text-muted mb-2">
+                      <span className="text-xs font-medium">File connections</span>
+                      <Network className="w-3.5 h-3.5 text-forest dark:text-[#7FB093]" />
                     </div>
-                    <div className="text-xl sm:text-2xl font-bold text-text-primary dark:text-white">
+                    <div className="text-2xl sm:text-[26px] font-semibold tracking-tight text-text-primary dark:text-[#EFF2EE] tabular-nums">
                       {projectContext?.coverage?.imports
                         ? `${projectContext.coverage.imports.resolved} / ${projectContext.coverage.imports.total}`
                         : (latestAnalysis?.architectureNodes ?? 0)}
@@ -847,27 +847,27 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded bg-surface border border-border dark:bg-[#151C17] dark:border-border-dark">
-                    <div className="flex items-center justify-between text-text-muted mb-1">
-                      <span className="text-[11px] uppercase tracking-wider font-medium">Recent commits</span>
-                      <GitCommit className="w-3.5 h-3.5 text-copper" />
+                  <div className="p-4 sm:p-5 bg-surface dark:bg-[#131815]">
+                    <div className="flex items-center justify-between text-text-muted mb-2">
+                      <span className="text-xs font-medium">Recent commits</span>
+                      <GitCommit className="w-3.5 h-3.5 text-copper dark:text-[#D58C66]" />
                     </div>
-                    <div className="text-xl sm:text-2xl font-bold text-text-primary dark:text-white">
+                    <div className="text-2xl sm:text-[26px] font-semibold tracking-tight text-text-primary dark:text-[#EFF2EE] tabular-nums">
                       {projectContext?.coverage?.git?.commitsIndexed ?? (latestAnalysis?.commitsAnalyzed ?? 0)}
                     </div>
                     <div className="text-xs text-text-muted mt-1">
                       {projectContext?.coverage?.git?.commitsIndexed
-                        ? `Recent commits analyzed on ${selectedProject.defaultBranch || 'main'}`
+                        ? `Analyzed on ${selectedProject.defaultBranch || 'main'}`
                         : (latestAnalysis ? 'Commit history analyzed' : 'Waiting for analysis')}
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded bg-surface border border-border dark:bg-[#151C17] dark:border-border-dark">
-                    <div className="flex items-center justify-between text-text-muted mb-1">
-                      <span className="text-[11px] uppercase tracking-wider font-medium">Project evidence</span>
-                      <ShieldCheck className="w-3.5 h-3.5 text-forest" />
+                  <div className="p-4 sm:p-5 bg-surface dark:bg-[#131815]">
+                    <div className="flex items-center justify-between text-text-muted mb-2">
+                      <span className="text-xs font-medium">Project evidence</span>
+                      <ShieldCheck className="w-3.5 h-3.5 text-forest dark:text-[#7FB093]" />
                     </div>
-                    <div className="text-xl sm:text-2xl font-bold text-text-primary dark:text-white">
+                    <div className="text-2xl sm:text-[26px] font-semibold tracking-tight text-text-primary dark:text-[#EFF2EE] tabular-nums">
                       {projectContext?.evidenceItems?.length ?? (selectedProject._count?.evidences ?? latestAnalysis?.evidenceCount ?? 0)}
                     </div>
                     <div className="text-xs text-text-muted mt-1">
@@ -902,16 +902,18 @@ export default function DashboardPage() {
                 />
 
                 {/* 3B. Onboarding & Pull Request Workflows Quick Entry */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
                   <button
                     type="button"
                     onClick={() => setActiveView('onboarding')}
-                    className="text-left p-4 rounded-lg border border-border bg-surface hover:border-forest/50 hover:bg-forest/5 transition-all flex items-center justify-between gap-3 dark:bg-[#151C17] dark:border-border-dark"
+                    className="text-left p-4 sm:p-4.5 rounded-lg border border-border bg-surface hover:border-border-strong hover:bg-surface-subtle/60 transition-colors duration-150 flex items-center justify-between gap-3.5 dark:bg-[#131815] dark:border-[#242D27] dark:hover:border-[#37453C] group"
                   >
                     <div className="flex items-start gap-3 min-w-0">
-                      <Compass className="w-5 h-5 text-forest shrink-0 mt-0.5" />
+                      <div className="w-8 h-8 rounded-md bg-surface-subtle border border-border flex items-center justify-center shrink-0 dark:bg-[#18201B] dark:border-[#2A352E]">
+                        <Compass className="w-4 h-4 text-forest dark:text-[#7FB093]" />
+                      </div>
                       <div className="min-w-0">
-                        <div className="text-sm font-medium text-text-primary dark:text-white">
+                        <div className="text-[13px] font-semibold text-text-primary dark:text-[#EFF2EE]">
                           Developer Onboarding
                         </div>
                         <p className="text-xs text-text-muted mt-0.5 break-words">
@@ -919,18 +921,20 @@ export default function DashboardPage() {
                         </p>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-text-muted shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-text-muted group-hover:text-text-primary group-hover:translate-x-0.5 transition-all duration-150 shrink-0" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setActiveView('pull-requests')}
-                    className="text-left p-4 rounded-lg border border-border bg-surface hover:border-forest/50 hover:bg-forest/5 transition-all flex items-center justify-between gap-3 dark:bg-[#151C17] dark:border-border-dark"
+                    className="text-left p-4 sm:p-4.5 rounded-lg border border-border bg-surface hover:border-border-strong hover:bg-surface-subtle/60 transition-colors duration-150 flex items-center justify-between gap-3.5 dark:bg-[#131815] dark:border-[#242D27] dark:hover:border-[#37453C] group"
                   >
                     <div className="flex items-start gap-3 min-w-0">
-                      <GitPullRequest className="w-5 h-5 text-copper shrink-0 mt-0.5" />
+                      <div className="w-8 h-8 rounded-md bg-surface-subtle border border-border flex items-center justify-center shrink-0 dark:bg-[#18201B] dark:border-[#2A352E]">
+                        <GitPullRequest className="w-4 h-4 text-copper dark:text-[#D58C66]" />
+                      </div>
                       <div className="min-w-0">
-                        <div className="text-sm font-medium text-text-primary dark:text-white">
+                        <div className="text-[13px] font-semibold text-text-primary dark:text-[#EFF2EE]">
                           GitHub PR Check
                         </div>
                         <p className="text-xs text-text-muted mt-0.5 break-words">
@@ -938,19 +942,19 @@ export default function DashboardPage() {
                         </p>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-text-muted shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-text-muted group-hover:text-text-primary group-hover:translate-x-0.5 transition-all duration-150 shrink-0" />
                   </button>
                 </div>
 
                 {/* 4. Two-Column Dashboard Overview Widgets */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
                   {/* Left: Project Structure Preview */}
                   <div className="lg:col-span-7 min-w-0">
                     <Card className="h-full flex flex-col justify-between font-sans">
-                      <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
+                      <CardHeader className="bg-surface-subtle/60 dark:bg-[#161C18]">
                         <div className="flex flex-wrap items-center justify-between gap-2 w-full">
                           <div className="flex items-center gap-2 min-w-0">
-                            <Network className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
+                            <Network className="w-4 h-4 text-forest dark:text-[#7FB093] shrink-0" />
                             <CardTitle>Project Structure</CardTitle>
                           </div>
                           <Button
@@ -965,8 +969,8 @@ export default function DashboardPage() {
                         </div>
                       </CardHeader>
 
-                      <CardContent className="p-4 sm:p-6 text-center space-y-2">
-                        <div className="text-xs text-text-muted">
+                      <CardContent className="p-5 sm:p-6 flex items-center justify-between gap-3">
+                        <div className="text-xs sm:text-[13px] text-text-secondary dark:text-[#B9C2BC] leading-relaxed">
                           {projectContext?.latestAnalysis?.status === 'COMPLETED' ||
                           projectContext?.latestAnalysis?.status === 'PARTIALLY_COMPLETED' ||
                           latestAnalysis?.status === 'COMPLETED'
@@ -980,10 +984,10 @@ export default function DashboardPage() {
                   {/* Right: Recent Development History */}
                   <div className="lg:col-span-5 min-w-0">
                     <Card className="h-full flex flex-col justify-between font-sans">
-                      <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
+                      <CardHeader className="bg-surface-subtle/60 dark:bg-[#161C18]">
                         <div className="flex flex-wrap items-center justify-between gap-2 w-full">
                           <div className="flex items-center gap-2 min-w-0">
-                            <GitCommit className="w-4 h-4 text-copper dark:text-[#E69E7B] shrink-0" />
+                            <GitCommit className="w-4 h-4 text-copper dark:text-[#D58C66] shrink-0" />
                             <CardTitle>Development History</CardTitle>
                           </div>
                           <Button
@@ -998,8 +1002,8 @@ export default function DashboardPage() {
                         </div>
                       </CardHeader>
 
-                      <CardContent className="p-4 sm:p-6 text-center space-y-2">
-                        <div className="text-xs text-text-muted">
+                      <CardContent className="p-5 sm:p-6 flex items-center justify-between gap-3">
+                        <div className="text-xs sm:text-[13px] text-text-secondary dark:text-[#B9C2BC] leading-relaxed">
                           {projectContext?.latestAnalysis?.status === 'COMPLETED' ||
                           projectContext?.latestAnalysis?.status === 'PARTIALLY_COMPLETED' ||
                           latestAnalysis?.status === 'COMPLETED'
@@ -1206,12 +1210,12 @@ export default function DashboardPage() {
       {/* Connect Repository Modal — Bottom sheet on mobile, centered modal on desktop */}
       {showRepoModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-charcoal/65 backdrop-blur-xs animate-in fade-in-0 duration-150"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-charcoal/55 animate-in fade-in-0 duration-150"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowRepoModal(false);
           }}
         >
-          <div className="w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-xl shadow-2xl animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
+          <div className="w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-t-xl sm:rounded-lg shadow-xl animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
             <RepositorySelector
               onRepositoryConnected={handleRepoConnected}
               onUpgradeClick={() => {
@@ -1224,15 +1228,15 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Upgrade to Premium (₹90 One-Time) Modal — Bottom sheet on mobile, centered modal on desktop */}
+      {/* Upgrade & Plans Modal — Bottom sheet on mobile, centered modal on desktop */}
       {showUpgradeModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-charcoal/70 backdrop-blur-xs animate-in fade-in-0 duration-150"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-charcoal/60 animate-in fade-in-0 duration-150"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowUpgradeModal(false);
           }}
         >
-          <div className="w-full sm:max-w-5xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-xl shadow-2xl relative bg-surface dark:bg-[#121814] border border-border dark:border-[#28352C] p-4 sm:p-6 space-y-4 animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
+          <div className="w-full sm:max-w-5xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain rounded-t-xl sm:rounded-lg shadow-xl relative bg-surface dark:bg-[#131815] border border-border dark:border-[#242D27] p-4 sm:p-6 space-y-4 animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200">
             <div className="flex items-center justify-between px-0.5 pb-1 border-b border-border/70 dark:border-[#243028]">
               <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
                 Upgrade Repository Access

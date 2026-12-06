@@ -64,7 +64,7 @@ export function Topbar({
   const projectName = project?.name || 'No project connected';
 
   return (
-    <header className="h-14 bg-surface border-b border-border px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 select-none font-sans dark:bg-[#131915] dark:border-border-dark">
+    <header className="h-14 bg-surface border-b border-border px-3.5 sm:px-6 flex items-center justify-between gap-2.5 shrink-0 select-none font-sans dark:bg-[#131815] dark:border-[#212A24]">
       {/* Left: Mobile hamburger & repo breadcrumbs */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
@@ -176,21 +176,21 @@ export function Topbar({
           type="button"
           onClick={onOpenSearch}
           aria-label="Search files, code, and commits"
-          className="flex items-center gap-2 h-8 px-2.5 sm:px-3 bg-surface-subtle border border-border rounded text-xs font-sans text-text-secondary hover:border-border-strong hover:text-text-primary transition-all dark:bg-[#18201B] dark:border-border-dark dark:text-[#C6CDC7] dark:hover:text-white whitespace-nowrap"
+          className="flex items-center gap-2 h-8 px-2.5 sm:px-3 bg-surface-subtle border border-border rounded-md text-xs font-sans text-text-secondary hover:border-border-strong hover:text-text-primary transition-colors duration-150 dark:bg-[#171E1A] dark:border-[#28332B] dark:text-[#B9C2BC] dark:hover:text-white whitespace-nowrap"
         >
-          <Search className="w-3.5 h-3.5 shrink-0" />
+          <Search className="w-3.5 h-3.5 shrink-0 text-text-muted" />
           <span className="hidden sm:inline">Search files, code, commits…</span>
           <span className="sm:hidden">Search…</span>
-          <kbd className="hidden sm:inline-flex items-center gap-0.5 text-[10px] px-1 py-0.5 bg-surface border border-border rounded text-text-muted font-mono dark:bg-[#131915] dark:border-border-dark">
+          <kbd className="hidden sm:inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 bg-surface border border-border rounded text-text-muted font-mono dark:bg-[#111613] dark:border-[#28332B]">
             ⌘K
           </kbd>
         </button>
 
-        {/* Plan Status Pill */}
+        {/* Plan Status Indicator */}
         {entitlement && (
           entitlement.planTier !== 'free' ? (
-            <span className="hidden md:inline-flex items-center gap-1 h-7 px-2 rounded bg-forest/10 border border-forest/30 text-[11px] font-medium text-forest dark:text-[#86EFAC] dark:border-[#3D5947]">
-              <Crown className="w-3 h-3 shrink-0" />
+            <span className="hidden md:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md bg-surface-subtle border border-border text-xs font-medium text-text-primary dark:bg-[#171E1A] dark:text-[#DCE3DE] dark:border-[#2A372E] tabular-nums">
+              <Crown className="w-3.5 h-3.5 text-forest dark:text-[#7FB093] shrink-0" />
               <span>
                 {entitlement.planTier === 'lifetime_5'
                   ? `Lifetime · ${entitlement.lifetimeSlotsUsed}/5`
@@ -203,7 +203,7 @@ export function Topbar({
             <button
               type="button"
               onClick={onUpgradeClick}
-              className="hidden md:inline-flex items-center gap-1 h-7 px-2.5 rounded bg-forest text-white text-[11px] font-medium hover:bg-forest/90 transition-colors shrink-0"
+              className="hidden md:inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-charcoal text-white text-xs font-medium hover:bg-[#222D26] transition-colors duration-150 dark:bg-[#2D6246] dark:hover:bg-[#347151] shrink-0"
             >
               <span>Upgrade Plans</span>
             </button>

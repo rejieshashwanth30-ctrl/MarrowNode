@@ -124,25 +124,25 @@ export function ProjectIntelligencePanel({
   if (!hasAnalyzedProject) {
     return (
       <Card className="overflow-hidden font-sans">
-        <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
+        <CardHeader className="bg-surface-subtle/60 dark:bg-[#161C18]">
           <div className="flex items-center justify-between w-full">
             <div className="flex items-center gap-2">
-              <Terminal className="w-4 h-4 text-forest dark:text-[#88B094]" />
+              <Terminal className="w-4 h-4 text-forest dark:text-[#7FB093]" />
               <CardTitle>Ask MarrowNode</CardTitle>
             </div>
             <span className="text-xs text-text-muted flex items-center gap-1.5 font-sans">
-              <ShieldCheck className="w-3.5 h-3.5 text-forest" />
+              <ShieldCheck className="w-3.5 h-3.5 text-forest dark:text-[#7FB093]" />
               Based on your project
             </span>
           </div>
         </CardHeader>
 
         <CardContent className="p-6 sm:p-8 text-center space-y-3 font-sans">
-          <div className="w-10 h-10 rounded-full bg-forest/10 border border-forest/20 flex items-center justify-center text-forest mx-auto dark:text-[#88B094]">
-            <Terminal className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-md bg-surface-subtle border border-border flex items-center justify-center text-forest mx-auto dark:bg-[#18201B] dark:border-[#2A352E] dark:text-[#7FB093]">
+            <Terminal className="w-4 h-4" />
           </div>
           <div className="space-y-1 max-w-sm mx-auto">
-            <h3 className="text-sm font-semibold text-text-primary dark:text-white">
+            <h3 className="text-sm font-semibold text-text-primary dark:text-[#EFF2EE]">
               Connect a repository to ask questions about your project
             </h3>
             <p className="text-xs text-text-muted leading-relaxed">
@@ -166,24 +166,24 @@ export function ProjectIntelligencePanel({
 
   return (
     <Card className="overflow-hidden font-sans">
-      <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
+      <CardHeader className="bg-surface-subtle/60 dark:bg-[#161C18]">
         <div className="flex flex-wrap items-center justify-between gap-2 w-full">
           <div className="flex items-center gap-2 min-w-0">
-            <Terminal className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
+            <Terminal className="w-4 h-4 text-forest dark:text-[#7FB093] shrink-0" />
             <CardTitle>Ask MarrowNode</CardTitle>
           </div>
           <span className="text-xs text-text-muted flex items-center gap-1.5 font-sans">
-            <ShieldCheck className="w-3.5 h-3.5 text-forest shrink-0" />
+            <ShieldCheck className="w-3.5 h-3.5 text-forest dark:text-[#7FB093] shrink-0" />
             <span>Answer based on analyzed project data</span>
           </span>
         </div>
       </CardHeader>
 
-      <CardContent className="p-3 sm:p-5 space-y-3 sm:space-y-4">
+      <CardContent className="p-4 sm:p-5 space-y-3.5">
         <form onSubmit={handleSubmit}>
-          <div className="flex flex-row items-center gap-2 sm:gap-2.5">
+          <div className="flex flex-row items-center gap-2">
             <div className="relative flex-1 min-w-0 flex items-center">
-              <Search className="w-4 h-4 text-text-muted absolute left-3.5 pointer-events-none" />
+              <Search className="w-4 h-4 text-text-muted absolute left-3 pointer-events-none" />
               <input
                 type="text"
                 value={query}
@@ -191,14 +191,14 @@ export function ProjectIntelligencePanel({
                 disabled={loading}
                 aria-label="Ask anything about this project"
                 placeholder="Ask about your project… (e.g. How does login work?)"
-                className="w-full h-12 pl-10 pr-4 bg-surface border border-border rounded-xl text-base sm:text-sm font-sans text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-forest focus:border-forest transition-all dark:bg-[#1A221D] dark:border-[#324237] dark:text-[#F2F4F0] dark:placeholder:text-[#98A49A] shadow-2xs"
+                className="w-full h-10 sm:h-11 pl-9 pr-3.5 bg-surface border border-border rounded-md text-base sm:text-[13px] font-sans text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-forest/30 focus:border-forest transition-colors duration-150 dark:bg-[#161C18] dark:border-[#2A352E] dark:text-[#EFF2EE] dark:placeholder:text-[#7F8A82]"
               />
             </div>
             <Button
               type="submit"
               variant="primary"
               disabled={!query.trim() || loading}
-              className="h-12 px-4 sm:px-6 rounded-xl text-sm font-sans font-medium shrink-0 bg-forest hover:bg-forest/90 text-white dark:bg-forest dark:hover:bg-forest/90 border border-forest/20 shadow-sm min-w-[72px] sm:min-w-[88px] flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
+              className="h-10 sm:h-11 px-4 sm:px-5 rounded-md text-xs sm:text-[13px] font-sans font-medium shrink-0 min-w-[72px] sm:min-w-[84px]"
             >
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Ask</span>}
             </Button>
@@ -206,44 +206,44 @@ export function ProjectIntelligencePanel({
         </form>
 
         {result && (
-          <div className={`p-3.5 sm:p-4 rounded-xl border space-y-3 text-xs sm:text-[13px] leading-relaxed font-sans animate-in fade-in-50 min-w-0 break-words shadow-2xs ${
+          <div className={`p-4 rounded-lg border space-y-3 text-xs sm:text-[13px] leading-relaxed font-sans animate-in fade-in-50 min-w-0 break-words ${
             result.isError 
-              ? 'bg-copper/5 border-copper/30 dark:bg-[#231815] dark:border-copper/40' 
-              : 'bg-surface-subtle dark:bg-[#131915] border-border dark:border-[#2C3930]'
+              ? 'bg-[#FAF1EC] border-[#E7C9BA] dark:bg-[#1E1613] dark:border-[#4C3427]' 
+              : 'bg-surface-subtle/60 dark:bg-[#111613] border-border dark:border-[#242D27]'
           }`}>
             {result.isError && (
-              <div className="flex items-center gap-2 text-copper dark:text-[#E69E7B] font-semibold text-xs">
+              <div className="flex items-center gap-2 text-copper dark:text-[#E29A75] font-semibold text-xs">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span className="uppercase tracking-wider text-[10px]">Unable to reach MarrowNode</span>
               </div>
             )}
 
             {result.fact && (
-              <div className="p-2.5 rounded-lg bg-forest/10 border border-forest/20 space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-forest dark:text-[#9AC6A7] block">
+              <div className="p-3 rounded-md bg-surface border border-border border-l-2 border-l-forest dark:bg-[#151B17] dark:border-[#242D27] dark:border-l-[#5F8B72] space-y-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-forest dark:text-[#7FB093] block">
                   CONFIRMED FROM YOUR PROJECT
                 </span>
-                <span className="text-text-primary dark:text-[#F2F4F0] whitespace-pre-line break-words block">{result.fact}</span>
+                <span className="text-text-primary dark:text-[#EFF2EE] whitespace-pre-line break-words block">{result.fact}</span>
               </div>
             )}
 
             {result.inference && (
-              <div className="p-2.5 rounded-lg bg-copper/10 border border-copper/20 space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-copper dark:text-[#E69E7B] block">
+              <div className="p-3 rounded-md bg-surface border border-border border-l-2 border-l-copper dark:bg-[#151B17] dark:border-[#242D27] dark:border-l-[#C87B54] space-y-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-copper dark:text-[#D58C66] block">
                   BASED ON PROJECT STRUCTURE
                 </span>
-                <span className="text-text-primary dark:text-[#F2F4F0] break-words block">{result.inference}</span>
+                <span className="text-text-primary dark:text-[#EFF2EE] break-words block">{result.inference}</span>
               </div>
             )}
 
             {result.unknown && (
-              <div className={`p-2.5 rounded-lg border space-y-1 ${
+              <div className={`p-3 rounded-md border space-y-1 ${
                 result.isError 
-                  ? 'bg-transparent border-transparent text-text-primary dark:text-[#F2F4F0] p-0' 
-                  : 'bg-surface border-border dark:bg-[#1A221D] dark:border-[#2E3C33] text-text-secondary dark:text-[#C6CDC7]'
+                  ? 'bg-transparent border-transparent text-text-primary dark:text-[#EFF2EE] p-0' 
+                  : 'bg-surface border-border dark:bg-[#151B17] dark:border-[#242D27] text-text-secondary dark:text-[#B9C2BC]'
               }`}>
                 {!result.isError && (
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted block">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted block">
                     NOT FOUND IN THE PROJECT
                   </span>
                 )}

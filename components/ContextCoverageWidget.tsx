@@ -112,10 +112,10 @@ export function ContextCoverageWidget({ coverage }: ContextCoverageWidgetProps) 
 
   return (
     <Card className="overflow-hidden font-sans">
-      <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
+      <CardHeader className="bg-surface-subtle/60 dark:bg-[#161C18]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 w-full min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <ShieldCheck className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-forest dark:text-[#7FB093] shrink-0" />
             <CardTitle>Project Understanding</CardTitle>
           </div>
           <span
@@ -128,35 +128,35 @@ export function ContextCoverageWidget({ coverage }: ContextCoverageWidgetProps) 
         </div>
       </CardHeader>
 
-      <CardContent className="p-4 sm:p-5">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          {/* Left: Overall metric badge */}
-          <div className="lg:col-span-4 flex flex-col justify-center border-b lg:border-b-0 lg:border-r border-border dark:border-border-dark pb-5 lg:pb-0 lg:pr-6">
+      <CardContent className="p-5 sm:p-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+          {/* Left: Overall coverage metric summary */}
+          <div className="lg:col-span-4 flex flex-col justify-center border-b lg:border-b-0 lg:border-r border-border-subtle dark:border-[#202823] pb-5 lg:pb-0 lg:pr-7">
             <div className="flex items-baseline gap-2.5">
-              <span className="text-4xl sm:text-5xl font-bold tracking-tight text-text-primary dark:text-white font-sans">
+              <span className="text-4xl sm:text-[44px] leading-none font-semibold tracking-tight text-text-primary dark:text-[#EFF2EE] tabular-nums">
                 {hasCoverage ? overallPercent : 0}%
               </span>
-              <span className="text-xs uppercase tracking-wider text-forest font-semibold dark:text-[#88B094] font-sans">
+              <span className="text-xs font-medium text-forest dark:text-[#7FB093]">
                 {hasCoverage ? 'Analysis coverage' : 'Not analyzed'}
               </span>
             </div>
 
-            <p className="text-xs text-text-muted mt-2 leading-relaxed font-sans">
+            <p className="text-xs text-text-muted mt-3 leading-relaxed font-sans">
               {hasCoverage ? (
                 <>
-                  <strong className="font-semibold text-text-primary dark:text-white">
+                  <strong className="font-semibold text-text-primary dark:text-[#EFF2EE]">
                     {overallPercent}% of the available project information
                   </strong>{' '}
                   was analyzed across{' '}
-                  <strong className="font-semibold text-text-primary dark:text-white">
+                  <strong className="font-semibold text-text-primary dark:text-[#EFF2EE]">
                     {filesParsed} of {filesSource} code files
                   </strong>
                   ,{' '}
-                  <strong className="font-semibold text-text-primary dark:text-white">
+                  <strong className="font-semibold text-text-primary dark:text-[#EFF2EE]">
                     {importsPct}% of file connections
                   </strong>
                   , and{' '}
-                  <strong className="font-semibold text-text-primary dark:text-white">
+                  <strong className="font-semibold text-text-primary dark:text-[#EFF2EE]">
                     {commitsIndexed} commits
                   </strong>
                   .
@@ -166,54 +166,54 @@ export function ContextCoverageWidget({ coverage }: ContextCoverageWidgetProps) 
               )}
             </p>
 
-            <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-border dark:border-border-dark text-xs text-text-secondary font-sans">
+            <div className="grid grid-cols-2 gap-4 mt-5 pt-4 border-t border-border-subtle dark:border-[#202823] text-xs text-text-secondary font-sans">
               <div>
-                <span className="text-text-muted block text-[11px] uppercase tracking-wider">
-                  File Connections
+                <span className="text-text-muted block text-[11px] font-medium mb-0.5">
+                  File connections
                 </span>
-                <span className="font-semibold text-text-primary dark:text-[#E4E6E1] text-xs sm:text-sm">
+                <span className="font-semibold text-text-primary dark:text-[#EFF2EE] text-sm tabular-nums">
                   {hasCoverage ? `${importsResolved + importsExternal} found` : '—'}
                 </span>
               </div>
               <div>
-                <span className="text-text-muted block text-[11px] uppercase tracking-wider">
+                <span className="text-text-muted block text-[11px] font-medium mb-0.5">
                   Unconfirmed
                 </span>
-                <span className="font-semibold text-text-primary dark:text-[#E4E6E1] text-xs sm:text-sm">
+                <span className="font-semibold text-text-primary dark:text-[#EFF2EE] text-sm tabular-nums">
                   {hasCoverage ? `${importsUnresolved} connections` : '—'}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Right: Breakdown list with progress bars */}
-          <div className="lg:col-span-8 space-y-3.5">
+          {/* Right: Breakdown list with thin progress meters */}
+          <div className="lg:col-span-8 space-y-4">
             {breakdownItems.map((item) => (
               <div key={item.label} className="group min-w-0" title={item.tooltip}>
                 <div className="flex items-start justify-between gap-2 text-xs mb-1.5 font-sans">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="shrink-0">{item.icon}</span>
-                      <span className="font-medium text-text-primary dark:text-[#F2F4F0]">
+                      <span className="shrink-0 opacity-85">{item.icon}</span>
+                      <span className="font-medium text-text-primary dark:text-[#EFF2EE]">
                         {item.label}
                       </span>
                       <span className="text-xs text-text-muted hidden sm:inline break-words">
-                        — {item.detail}
+                        · {item.detail}
                       </span>
                     </div>
                     <div className="text-[11px] text-text-muted mt-0.5 pl-5 sm:hidden break-words">
                       {item.detail}
                     </div>
                   </div>
-                  <span className="text-xs font-semibold text-text-secondary dark:text-[#C6CDC7] shrink-0">
+                  <span className="text-xs font-semibold text-text-primary dark:text-[#C1C9C3] tabular-nums shrink-0">
                     {item.pct}%
                   </span>
                 </div>
 
-                {/* Meter Bar */}
-                <div className="w-full h-1.5 bg-surface-muted rounded-full overflow-hidden dark:bg-[#202A24]">
+                {/* Crisp thin progress bar */}
+                <div className="w-full h-1 bg-surface-muted rounded-full overflow-hidden dark:bg-[#1E2721]">
                   <div
-                    className="h-full bg-forest transition-all duration-500 ease-out dark:bg-[#6D977A]"
+                    className="h-full rounded-full bg-forest transition-all duration-300 ease-out dark:bg-[#6D9E81]"
                     style={{ width: `${item.pct}%` }}
                   />
                 </div>

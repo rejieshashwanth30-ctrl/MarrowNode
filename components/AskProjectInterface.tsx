@@ -10,7 +10,6 @@ import {
   ShieldCheck,
   HelpCircle,
   Search,
-  Sparkles,
   Send,
   FileCode,
   CheckCircle2,
@@ -223,10 +222,10 @@ export function AskProjectInterface({
   if (isAnalyzing) {
     return (
       <Card className="h-full flex flex-col overflow-hidden font-sans">
-        <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
+        <CardHeader className="bg-surface-subtle/60 dark:bg-[#161C18]">
           <div className="flex items-center justify-between w-full">
             <div className="flex items-center gap-2">
-              <Terminal className="w-4 h-4 text-forest dark:text-[#88B094]" />
+              <Terminal className="w-4 h-4 text-forest dark:text-[#7FB093]" />
               <CardTitle>Ask MarrowNode</CardTitle>
             </div>
             <Badge variant="neutral" size="xs" className="font-sans font-medium">
@@ -234,15 +233,15 @@ export function AskProjectInterface({
             </Badge>
           </div>
         </CardHeader>
-        <CardContent className="p-8 sm:p-12 flex-1 flex flex-col items-center justify-center text-center space-y-4 min-h-[460px] bg-ivory/40 dark:bg-[#101512]">
-          <div className="w-12 h-12 rounded-full bg-forest/10 border border-forest/20 flex items-center justify-center text-forest dark:text-[#88B094] animate-spin">
-            <Terminal className="w-6 h-6" />
+        <CardContent className="p-8 sm:p-12 flex-1 flex flex-col items-center justify-center text-center space-y-4 min-h-[420px] bg-surface-subtle/30 dark:bg-[#101512]">
+          <div className="w-10 h-10 rounded-md bg-surface border border-border flex items-center justify-center text-forest dark:bg-[#18201B] dark:border-[#2A352E] dark:text-[#7FB093]">
+            <Loader2 className="w-5 h-5 animate-spin" />
           </div>
           <div className="space-y-1.5 max-w-md">
-            <h3 className="text-base sm:text-lg font-bold text-text-primary dark:text-white">
+            <h3 className="text-sm sm:text-base font-semibold text-text-primary dark:text-[#EFF2EE]">
               Reading your project…
             </h3>
-            <p className="text-xs sm:text-sm text-text-muted leading-relaxed">
+            <p className="text-xs text-text-muted leading-relaxed">
               MarrowNode is analyzing your files, packages, and history. You can ask questions as soon as this finishes.
             </p>
           </div>
@@ -254,10 +253,10 @@ export function AskProjectInterface({
   if (!hasAnalyzedProject) {
     return (
       <Card className="h-full flex flex-col overflow-hidden font-sans">
-        <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
+        <CardHeader className="bg-surface-subtle/60 dark:bg-[#161C18]">
           <div className="flex items-center justify-between w-full">
             <div className="flex items-center gap-2">
-              <Terminal className="w-4 h-4 text-forest dark:text-[#88B094]" />
+              <Terminal className="w-4 h-4 text-forest dark:text-[#7FB093]" />
               <CardTitle>Ask MarrowNode</CardTitle>
             </div>
             <Badge variant="neutral" size="xs" className="font-sans font-medium">
@@ -265,9 +264,9 @@ export function AskProjectInterface({
             </Badge>
           </div>
         </CardHeader>
-        <CardContent className="p-8 sm:p-12 flex-1 flex flex-col items-center justify-center text-center space-y-4 min-h-[460px] bg-ivory/40 dark:bg-[#101512]">
-          <div className="w-12 h-12 rounded-full bg-forest/10 border border-forest/20 flex items-center justify-center text-forest dark:text-[#88B094]">
-            <HelpCircle className="w-6 h-6" />
+        <CardContent className="p-8 sm:p-12 flex-1 flex flex-col items-center justify-center text-center space-y-4 min-h-[420px] bg-surface-subtle/30 dark:bg-[#101512]">
+          <div className="w-10 h-10 rounded-md bg-surface border border-border flex items-center justify-center text-forest dark:bg-[#18201B] dark:border-[#2A352E] dark:text-[#7FB093]">
+            <HelpCircle className="w-5 h-5" />
           </div>
           <div className="space-y-1.5 max-w-md">
             <h3 className="text-base sm:text-lg font-bold text-text-primary dark:text-white">
@@ -299,14 +298,14 @@ export function AskProjectInterface({
 
   return (
     <Card className="h-full flex flex-col overflow-hidden font-sans">
-      <CardHeader className="bg-surface-subtle dark:bg-[#1A221D] p-3 sm:p-4 border-b border-border dark:border-border-dark">
+      <CardHeader className="bg-surface-subtle/60 dark:bg-[#161C18]">
         <div className="flex flex-wrap items-center justify-between gap-2 w-full">
           <div className="flex items-center gap-2 min-w-0">
-            <Terminal className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
+            <Terminal className="w-4 h-4 text-forest dark:text-[#7FB093] shrink-0" />
             <CardTitle>Ask MarrowNode</CardTitle>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <span className="text-[11px] text-text-muted font-sans hidden sm:inline">
+            <span className="text-xs text-text-muted font-sans hidden sm:inline">
               Answer based on analyzed project data
             </span>
             <Badge variant="success" size="xs" className="font-sans font-medium">
@@ -316,27 +315,27 @@ export function AskProjectInterface({
         </div>
       </CardHeader>
 
-      <CardContent className="p-3 sm:p-5 flex-1 flex flex-col justify-between min-h-[340px] sm:min-h-[460px]">
+      <CardContent className="p-4 sm:p-5 flex-1 flex flex-col justify-between min-h-[340px] sm:min-h-[460px]">
         {/* Messages Scroll Area */}
-        <div className="flex-1 overflow-y-auto space-y-3 sm:space-y-4 mb-3 sm:mb-4 pr-0.5 min-w-0">
+        <div className="flex-1 overflow-y-auto space-y-4 mb-4 pr-0.5 min-w-0">
           {messages.length === 0 ? (
-            <div className="py-3 sm:py-6 text-center space-y-3 sm:space-y-4 max-w-lg mx-auto">
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-forest/10 border border-forest/20 flex items-center justify-center text-forest mx-auto dark:text-[#9AC6A7]">
+            <div className="py-4 sm:py-8 text-center space-y-4 max-w-xl mx-auto">
+              <div className="w-10 h-10 rounded-md bg-surface-subtle border border-border flex items-center justify-center text-forest mx-auto dark:bg-[#18201B] dark:border-[#2A352E] dark:text-[#7FB093]">
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h4 className="text-sm sm:text-base font-semibold text-text-primary dark:text-white">
+                <h4 className="text-sm sm:text-base font-semibold text-text-primary dark:text-[#EFF2EE]">
                   Ask questions about your project
                 </h4>
                 <p className="text-xs text-text-muted leading-relaxed max-w-sm mx-auto">
-                  Ask about files, packages, structure, or history. Answers cite real files in your codebase.
+                  Ask about files, packages, structure, or history. Answers cite verified files in your codebase.
                 </p>
               </div>
 
               {/* Suggested Questions */}
-              <div className="pt-2 text-left space-y-2 max-w-lg mx-auto w-full">
-                <div className="text-[10px] tracking-wider uppercase font-semibold text-text-muted px-0.5">
-                  Try asking
+              <div className="pt-2 text-left space-y-2 max-w-xl mx-auto w-full">
+                <div className="text-[11px] font-medium text-text-muted px-0.5">
+                  Example queries
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {SUGGESTED_QUERIES.map((sq) => (
@@ -344,10 +343,10 @@ export function AskProjectInterface({
                       key={sq}
                       type="button"
                       onClick={() => handleAsk(sq)}
-                      className="w-full min-h-[44px] h-auto px-3.5 py-2.5 text-left text-xs leading-snug rounded-xl border border-border bg-surface hover:bg-surface-subtle text-text-primary dark:bg-[#1B251E] dark:border-[#324237] dark:text-[#EEF2ED] dark:hover:bg-[#233028] transition-colors font-medium flex items-center justify-between group shadow-2xs cursor-pointer active:scale-[0.99]"
+                      className="w-full min-h-[42px] h-auto px-3.5 py-2.5 text-left text-xs leading-snug rounded-md border border-border bg-surface hover:bg-surface-subtle hover:border-border-strong text-text-primary dark:bg-[#171E1A] dark:border-[#2A352E] dark:text-[#EFF2EE] dark:hover:bg-[#1D2620] transition-colors duration-150 font-medium flex items-center justify-between group cursor-pointer"
                     >
                       <span className="truncate pr-2">{sq}</span>
-                      <ArrowRight className="w-3.5 h-3.5 text-text-muted group-hover:text-forest dark:group-hover:text-[#9AC6A7] transition-colors shrink-0" />
+                      <ArrowRight className="w-3.5 h-3.5 text-text-muted group-hover:text-text-primary transition-colors shrink-0" />
                     </button>
                   ))}
                 </div>
@@ -359,44 +358,44 @@ export function AskProjectInterface({
                 key={msg.id}
                 className={`flex flex-col min-w-0 ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
               >
-                <div className="text-[11px] text-text-muted mb-1 px-1">
-                  {msg.role === 'user' ? 'You' : 'MarrowNode'} • {msg.timestamp}
+                <div className="text-[11px] text-text-muted mb-1 px-0.5">
+                  {msg.role === 'user' ? 'You' : 'MarrowNode'} · {msg.timestamp}
                 </div>
 
                 {msg.role === 'user' ? (
-                  <div className="max-w-[88%] sm:max-w-xl p-3 sm:p-3.5 rounded-2xl rounded-tr-xs bg-forest text-white dark:bg-forest text-xs sm:text-[13px] leading-relaxed font-sans break-words shadow-2xs">
+                  <div className="max-w-[90%] sm:max-w-xl px-3.5 py-2.5 rounded-lg bg-charcoal text-white dark:bg-[#2A5940] text-xs sm:text-[13px] leading-relaxed font-sans break-words">
                     {msg.content}
                   </div>
                 ) : msg.isError ? (
                   /* Error Card */
-                  <div className="max-w-full sm:max-w-2xl w-full p-3.5 sm:p-4 rounded-2xl rounded-tl-xs bg-copper/5 dark:bg-[#231815] border border-copper/30 dark:border-copper/40 space-y-2.5 text-xs sm:text-[13px] leading-relaxed font-sans min-w-0 break-words shadow-2xs">
-                    <div className="flex items-center gap-2 text-copper dark:text-[#E69E7B] font-semibold text-xs">
+                  <div className="max-w-full sm:max-w-2xl w-full p-4 rounded-lg bg-[#FAF1EC] dark:bg-[#1E1613] border border-[#E7C9BA] dark:border-[#4C3427] space-y-2.5 text-xs sm:text-[13px] leading-relaxed font-sans min-w-0 break-words">
+                    <div className="flex items-center gap-2 text-copper dark:text-[#E29A75] font-semibold text-xs">
                       <AlertCircle className="w-4 h-4 shrink-0" />
                       <span className="uppercase tracking-wider text-[10px]">Unable to reach MarrowNode</span>
                     </div>
-                    <div className="text-text-primary dark:text-[#F2F4F0] leading-relaxed">
+                    <div className="text-text-primary dark:text-[#EFF2EE] leading-relaxed">
                       {msg.content}
                     </div>
                     {msg.canRetry && msg.failedQuery && (
-                      <div className="pt-1.5 flex items-center gap-2">
+                      <div className="pt-1 flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => handleAsk(msg.failedQuery)}
                           disabled={loading}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-surface hover:bg-surface-subtle border border-border dark:bg-[#1E2721] dark:border-[#324237] text-text-primary dark:text-[#EEF2ED] transition-colors cursor-pointer active:scale-95"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-surface hover:bg-surface-subtle border border-border dark:bg-[#19211C] dark:border-[#2C3730] text-text-primary dark:text-[#EFF2EE] transition-colors cursor-pointer"
                         >
-                          <RotateCcw className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
+                          <RotateCcw className="w-3.5 h-3.5 text-forest dark:text-[#7FB093]" />
                           <span>Retry</span>
                         </button>
                       </div>
                     )}
                   </div>
                 ) : (
-                  /* Normal Grounded Answer Card */
-                  <div className="max-w-full sm:max-w-2xl w-full p-3.5 sm:p-4 rounded-2xl rounded-tl-xs bg-surface-subtle dark:bg-[#18201B] border border-border dark:border-[#2E3C33] space-y-2.5 sm:space-y-3 text-xs sm:text-[13px] leading-relaxed font-sans min-w-0 break-words shadow-2xs">
+                  /* Grounded Answer Panel */
+                  <div className="max-w-full sm:max-w-2xl w-full p-4 rounded-lg bg-surface-subtle/60 dark:bg-[#161C18] border border-border dark:border-[#252E28] space-y-3 text-xs sm:text-[13px] leading-relaxed font-sans min-w-0 break-words">
                     {msg.fact && (
-                      <div className="p-2.5 rounded-lg bg-forest/10 border border-forest/20 text-text-primary dark:text-[#F2F4F0] space-y-1">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-forest dark:text-[#9AC6A7]">
+                      <div className="p-3 rounded-md bg-surface border border-border border-l-2 border-l-forest dark:bg-[#131815] dark:border-[#242D27] dark:border-l-[#5F8B72] text-text-primary dark:text-[#EFF2EE] space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-forest dark:text-[#7FB093]">
                           CONFIRMED FROM YOUR PROJECT
                         </div>
                         <div className="whitespace-pre-line break-words leading-relaxed">{msg.fact}</div>
@@ -404,8 +403,8 @@ export function AskProjectInterface({
                     )}
 
                     {msg.inference && (
-                      <div className="p-2.5 rounded-lg bg-copper/10 border border-copper/20 text-text-primary dark:text-[#F2F4F0] space-y-1">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-copper dark:text-[#E69E7B]">
+                      <div className="p-3 rounded-md bg-surface border border-border border-l-2 border-l-copper dark:bg-[#131815] dark:border-[#242D27] dark:border-l-[#C87B54] text-text-primary dark:text-[#EFF2EE] space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-copper dark:text-[#D58C66]">
                           BASED ON PROJECT STRUCTURE
                         </div>
                         <div className="break-words leading-relaxed">{msg.inference}</div>
@@ -413,8 +412,8 @@ export function AskProjectInterface({
                     )}
 
                     {msg.unknown && (
-                      <div className="p-2.5 rounded-lg bg-surface border border-border dark:bg-[#131915] dark:border-[#2C3930] text-text-secondary dark:text-[#C6CDC7] space-y-1">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
+                      <div className="p-3 rounded-md bg-surface border border-border dark:bg-[#131815] dark:border-[#242D27] text-text-secondary dark:text-[#B9C2BC] space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">
                           NOT FOUND IN THE PROJECT
                         </div>
                         <div className="break-words leading-relaxed">{msg.unknown}</div>
@@ -460,14 +459,14 @@ export function AskProjectInterface({
           )}
         </div>
 
-        {/* Input Bar — Mobile-optimized 48px+ touch target, multiline auto-expanding textarea, 16px font to prevent iOS zoom */}
-        <div className="border-t border-border pt-3 pb-1 sm:pt-4 sm:pb-0 dark:border-[#2C3930]">
+        {/* Input Bar */}
+        <div className="border-t border-border-subtle pt-3 pb-1 sm:pt-4 sm:pb-0 dark:border-[#212A24]">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleAsk();
             }}
-            className="flex flex-row items-end gap-2 sm:gap-2.5"
+            className="flex flex-row items-end gap-2"
           >
             <div className="relative flex-1 min-w-0">
               <textarea
@@ -479,14 +478,14 @@ export function AskProjectInterface({
                 placeholder="Ask about files, packages, or history…"
                 aria-label="Ask a question about your project"
                 disabled={loading}
-                className="w-full min-h-[48px] max-h-[120px] py-3 px-3.5 sm:px-4 rounded-xl text-base sm:text-sm font-sans bg-surface border border-border text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-forest focus:border-forest dark:bg-[#1A221D] dark:border-[#324237] dark:text-[#F2F4F0] dark:placeholder:text-[#98A49A] transition-all resize-none shadow-2xs leading-relaxed"
+                className="w-full min-h-[44px] max-h-[120px] py-2.5 px-3.5 rounded-md text-base sm:text-[13px] font-sans bg-surface border border-border text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-forest/30 focus:border-forest dark:bg-[#161C18] dark:border-[#2A352E] dark:text-[#EFF2EE] dark:placeholder:text-[#7F8A82] transition-colors duration-150 resize-none leading-relaxed"
               />
             </div>
             <Button
               type="submit"
               variant="primary"
               disabled={!query.trim() || loading}
-              className="h-[48px] px-4 sm:px-6 rounded-xl text-sm font-sans font-medium gap-2 shrink-0 bg-forest hover:bg-forest/90 text-white dark:bg-forest dark:hover:bg-forest/90 border border-forest/20 shadow-sm active:scale-[0.98] transition-all flex items-center justify-center min-w-[72px] sm:min-w-[88px]"
+              className="h-[44px] px-4 sm:px-5 rounded-md text-xs sm:text-[13px] font-sans font-medium gap-1.5 shrink-0 min-w-[72px] sm:min-w-[84px]"
             >
               {loading ? (
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />

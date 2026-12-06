@@ -7,13 +7,10 @@ import { Badge } from '@/components/ui/Badge';
 import type { EntitlementSummary, RepositorySlotInfo } from '@/lib/payments/entitlements';
 import {
   Lock,
-  Unlock,
   Crown,
-  Sparkles,
   Plus,
   FolderGit2,
   CheckCircle2,
-  Snowflake,
   ArrowLeftRight,
   Clock,
 } from 'lucide-react';
@@ -79,24 +76,24 @@ export function RepositoryAccessSection({
   };
 
   return (
-    <Card className="overflow-hidden font-sans border-border dark:border-[#243028] rounded-xl">
-      <CardHeader className="bg-surface-subtle dark:bg-[#161E19] py-3.5 px-4 sm:px-5 border-b border-border dark:border-[#243028]">
+    <Card className="overflow-hidden font-sans">
+      <CardHeader className="bg-surface-subtle/60 dark:bg-[#161C18]">
         <div className="flex flex-wrap items-center justify-between gap-2.5 w-full">
           <div className="flex items-center gap-2 flex-wrap">
             {tier !== 'free' ? (
-              <Crown className="w-4 h-4 text-forest dark:text-[#86EFAC]" />
+              <Crown className="w-4 h-4 text-forest dark:text-[#7FB093]" />
             ) : (
-              <FolderGit2 className="w-4 h-4 text-forest dark:text-[#88B094]" />
+              <FolderGit2 className="w-4 h-4 text-forest dark:text-[#7FB093]" />
             )}
-            <CardTitle className="text-sm">Repository Slots &amp; Access</CardTitle>
+            <CardTitle>Repository Slots &amp; Access</CardTitle>
             <Badge variant={tier === 'free' ? 'neutral' : 'success'} size="xs" className="gap-1">
               {tier !== 'free' && <CheckCircle2 className="w-3 h-3" />}
               <span>{entitlement?.planName || 'Free'} · {usageLabel}</span>
             </Badge>
             {frozenCount > 0 && (
-              <Badge variant="copper" size="xs" className="gap-1">
-                <Snowflake className="w-3 h-3" />
-                {frozenCount} Frozen
+              <Badge variant="neutral" size="xs" className="gap-1">
+                <Lock className="w-3 h-3 text-text-muted" />
+                {frozenCount} Locked
               </Badge>
             )}
           </div>
@@ -130,7 +127,7 @@ export function RepositoryAccessSection({
                 onClick={onUpgradeClick}
                 className="text-xs gap-1.5 h-8"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Crown className="w-3.5 h-3.5" />
                 <span>
                   {frozenCount > 0
                     ? 'Upgrade to Unfreeze'
@@ -146,11 +143,11 @@ export function RepositoryAccessSection({
 
       <CardContent className="p-4 sm:p-5 space-y-3.5">
         {frozenCount > 0 && (
-          <div className="p-3 rounded-lg border border-copper/35 bg-copper/8 dark:bg-[#231914] dark:border-[#5D3F30] text-xs text-text-secondary dark:text-[#E5D3C3] flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-start sm:items-center gap-2">
-              <Snowflake className="w-4 h-4 text-copper shrink-0 mt-0.5 sm:mt-0" />
+          <div className="p-3.5 rounded-lg border border-border bg-surface-subtle dark:bg-[#161C18] dark:border-[#252E28] text-xs text-text-secondary dark:text-[#B9C2BC] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <Lock className="w-4 h-4 text-text-muted shrink-0 mt-0.5 sm:mt-0" />
               <span>
-                <strong>{frozenCount}</strong> repository slot(s) are locked because your active plan limit is <strong>{limit}</strong>. All indexed project data is safely preserved.{' '}
+                <strong className="text-text-primary dark:text-[#EFF2EE]">{frozenCount}</strong> repository slot(s) are locked because your active plan limit is <strong className="text-text-primary dark:text-[#EFF2EE]">{limit}</strong>. All indexed project data is safely preserved.{' '}
                 {tier === 'free'
                   ? 'Upgrade to unlock and activate additional repositories.'
                   : 'Upgrade for more slots, or click Replace Active Slot on a frozen repository below.'}
@@ -158,18 +155,17 @@ export function RepositoryAccessSection({
             </div>
             <Button
               type="button"
-              variant="primary"
+              variant="secondary"
               size="sm"
               onClick={onUpgradeClick}
               className="text-xs gap-1.5 shrink-0"
             >
-              <Sparkles className="w-3.5 h-3.5" />
               <span>Upgrade to Unfreeze</span>
             </Button>
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
           {visibleSlots.map((slot) => {
             const proj = slot.project;
             const isSelected = Boolean(proj && proj.id === selectedProjectId);
@@ -180,21 +176,21 @@ export function RepositoryAccessSection({
               return (
                 <div
                   key={slot.slotNumber}
-                  className="p-3 rounded-lg border border-copper/35 bg-copper/[0.04] dark:bg-[#191513] dark:border-[#493226] space-y-2 flex flex-col justify-between"
+                  className="p-3.5 rounded-lg border border-border bg-surface-subtle/60 dark:bg-[#151A17] dark:border-[#242D27] space-y-2.5 flex flex-col justify-between transition-colors duration-150"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="text-[11px] font-mono text-text-muted">
                         Repo {slot.slotNumber}
                       </span>
-                      <Badge variant="copper" size="xs" className="gap-1">
-                        <Snowflake className="w-2.5 h-2.5" /> Frozen
+                      <Badge variant="neutral" size="xs" className="gap-1">
+                        <Lock className="w-2.5 h-2.5 text-text-muted" /> Locked
                       </Badge>
                     </div>
-                    <div className="text-xs font-semibold text-text-primary dark:text-white truncate">
+                    <div className="text-xs font-semibold text-text-secondary dark:text-[#B9C2BC] truncate">
                       {proj.githubOwner ? `${proj.githubOwner}/${proj.name}` : proj.name}
                     </div>
-                    <p className="text-[10px] text-text-muted leading-snug">
+                    <p className="text-[11px] text-text-muted leading-snug">
                       MCP &amp; auto-sync paused until plan upgrade.
                     </p>
                   </div>
@@ -202,17 +198,17 @@ export function RepositoryAccessSection({
                   <div className="flex flex-col gap-1.5 pt-1">
                     <Button
                       type="button"
-                      variant="primary"
+                      variant="outline"
                       size="sm"
                       onClick={onUpgradeClick}
-                      className="w-full h-7 text-[11px]"
+                      className="w-full h-8 text-[11px]"
                     >
                       Upgrade to Unfreeze
                     </Button>
                     {onSwapFreeRepo && tier !== 'free' && (
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
                         loading={swappingId === proj.id}
                         onClick={(e) => handleSwapClick(e, proj.id)}
@@ -233,14 +229,14 @@ export function RepositoryAccessSection({
                   key={slot.slotNumber}
                   type="button"
                   onClick={() => onSelectProject(proj.id)}
-                  className={`text-left p-3 rounded-lg border transition-all space-y-1.5 ${
+                  className={`text-left p-3.5 rounded-lg border transition-colors duration-150 space-y-1.5 ${
                     isSelected
-                      ? 'bg-forest/10 border-forest ring-1 ring-forest dark:bg-[#192A20] dark:border-[#86EFAC]'
-                      : 'bg-surface border-border hover:border-forest/60 dark:bg-[#161F19] dark:border-[#29372E]'
+                      ? 'bg-[#F3F8F5] border-forest/65 ring-1 ring-forest/20 dark:bg-[#17231C] dark:border-[#4D7F61] dark:ring-[#4D7F61]/25'
+                      : 'bg-surface border-border hover:border-border-strong hover:bg-surface-subtle/50 dark:bg-[#151B17] dark:border-[#252E28] dark:hover:border-[#37453C]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-[11px] font-mono font-semibold text-forest dark:text-[#86EFAC]">
+                    <span className="text-[11px] font-mono font-medium text-text-muted">
                       Repo {slot.slotNumber}
                     </span>
                     {isLifetime ? (
@@ -249,11 +245,11 @@ export function RepositoryAccessSection({
                       </Badge>
                     ) : (
                       <Badge variant="success" size="xs" className="gap-1">
-                        <Unlock className="w-2.5 h-2.5" /> Active
+                        <CheckCircle2 className="w-2.5 h-2.5" /> Active
                       </Badge>
                     )}
                   </div>
-                  <div className="text-xs font-semibold text-text-primary dark:text-white truncate">
+                  <div className="text-[13px] font-semibold text-text-primary dark:text-[#EFF2EE] truncate">
                     {proj.name}
                   </div>
                   <div className="text-[11px] text-text-muted truncate flex items-center gap-1">
@@ -265,9 +261,9 @@ export function RepositoryAccessSection({
                     ) : isLifetime ? (
                       <span>Permanently unlocked</span>
                     ) : isSelected ? (
-                      <span>Active workspace</span>
+                      <span className="text-forest dark:text-[#7FB093] font-medium">Selected workspace</span>
                     ) : (
-                      <span>Active · Switch</span>
+                      <span>Click to open workspace</span>
                     )}
                   </div>
                 </button>
@@ -280,19 +276,19 @@ export function RepositoryAccessSection({
                   key={slot.slotNumber}
                   type="button"
                   onClick={onConnectRepo}
-                  className="text-left p-3 rounded-lg border border-dashed border-forest/40 bg-forest/[0.03] dark:bg-[#15201A] hover:border-forest transition-colors space-y-1.5"
+                  className="text-left p-3.5 rounded-lg border border-dashed border-forest/45 bg-[#F7FBF8] dark:bg-[#141C17] hover:border-forest transition-colors duration-150 space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-[11px] font-mono font-semibold text-forest dark:text-[#86EFAC]">
+                    <span className="text-[11px] font-mono text-forest dark:text-[#7FB093]">
                       Slot {slot.slotNumber}
                     </span>
-                    <Plus className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
+                    <Plus className="w-3.5 h-3.5 text-forest dark:text-[#7FB093] shrink-0" />
                   </div>
-                  <div className="text-xs font-medium text-text-primary dark:text-white">
+                  <div className="text-xs font-medium text-text-primary dark:text-[#EFF2EE]">
                     {slot.accessSource === 'lifetime_slot' ? 'Lifetime Slot Open' : 'Unlocked Slot'}
                   </div>
-                  <div className="text-[11px] text-forest dark:text-[#86EFAC]">
-                    Connect repository →
+                  <div className="text-[11px] text-forest dark:text-[#7FB093]">
+                    Choose repository →
                   </div>
                 </button>
               );
@@ -303,18 +299,18 @@ export function RepositoryAccessSection({
                 key={slot.slotNumber}
                 type="button"
                 onClick={onUpgradeClick}
-                className="text-left p-3 rounded-lg border border-dashed border-border dark:border-[#28352C] bg-surface-subtle/40 dark:bg-[#121814] hover:border-forest/50 transition-colors space-y-1.5 group"
+                className="text-left p-3.5 rounded-lg border border-dashed border-border dark:border-[#242D27] bg-surface-subtle/40 dark:bg-[#121714] hover:border-border-strong transition-colors duration-150 space-y-1.5 group"
               >
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-[11px] font-mono font-semibold text-text-muted">
+                  <span className="text-[11px] font-mono text-text-muted">
                     Slot {slot.slotNumber}
                   </span>
-                  <Lock className="w-3.5 h-3.5 text-copper shrink-0" />
+                  <Lock className="w-3.5 h-3.5 text-text-subtle shrink-0" />
                 </div>
-                <div className="text-xs font-medium text-text-primary dark:text-white">
-                  Locked Slot
+                <div className="text-xs font-medium text-text-secondary dark:text-[#B9C2BC]">
+                  Locked slot
                 </div>
-                <div className="text-[11px] text-forest dark:text-[#86EFAC] group-hover:underline">
+                <div className="text-[11px] text-text-muted group-hover:text-text-primary dark:group-hover:text-white transition-colors">
                   Upgrade to unlock →
                 </div>
               </button>

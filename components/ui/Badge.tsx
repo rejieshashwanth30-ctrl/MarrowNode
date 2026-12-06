@@ -14,24 +14,24 @@ export function Badge({
   ...props
 }: BadgeProps) {
   const variantStyles = {
-    default: 'bg-surface-muted text-text-primary border-border dark:bg-[#1F2822] dark:text-[#F2F4F0] dark:border-[#2F3D34]',
-    forest: 'bg-forest/10 text-forest border-forest/30 dark:bg-forest/20 dark:text-[#9AC6A7] dark:border-[#3D5947]',
-    copper: 'bg-copper/10 text-copper border-copper/30 dark:bg-copper/20 dark:text-[#E69E7B] dark:border-[#5D3F30]',
-    neutral: 'bg-surface-muted text-text-secondary border-border dark:bg-[#1E2721] dark:text-[#C6CDC7] dark:border-[#2F3D34]',
-    outline: 'bg-transparent text-text-muted border-border dark:text-[#A4AEA6] dark:border-[#2F3D34]',
-    success: 'bg-[#EBF3EE] text-[#2F6B45] border-[#B7D8C4] dark:bg-[#1C2C22] dark:text-[#92D6AA] dark:border-[#2E4E39]',
+    default: 'bg-surface-subtle text-text-primary border-border dark:bg-[#1B221D] dark:text-[#EFF2EE] dark:border-[#2B352E]',
+    forest: 'bg-[#EEF5F1] text-[#2F5741] border-[#C9DED2] dark:bg-[#182920] dark:text-[#86BA9B] dark:border-[#2B4637]',
+    copper: 'bg-[#FAF1EC] text-[#8E4C2C] border-[#E7C9BA] dark:bg-[#241A15] dark:text-[#E29A75] dark:border-[#4C3427]',
+    neutral: 'bg-surface-subtle text-text-secondary border-border dark:bg-[#19201B] dark:text-[#B9C2BC] dark:border-[#2A332D]',
+    outline: 'bg-transparent text-text-muted border-border dark:text-[#8E9891] dark:border-[#2A332D]',
+    success: 'bg-[#ECF5EF] text-[#25603E] border-[#C1DEC9] dark:bg-[#16271D] dark:text-[#7FD19C] dark:border-[#284735]',
   };
 
   const sizeStyles = {
-    xs: 'text-[10px] px-1.5 py-0.5 leading-snug font-sans',
-    sm: 'text-xs px-2 py-0.5 leading-snug font-sans',
-    md: 'text-xs px-2.5 py-1 leading-snug font-sans',
+    xs: 'text-[11px] px-1.5 py-0.5 leading-tight font-sans',
+    sm: 'text-[11px] px-2 py-0.5 leading-tight font-sans',
+    md: 'text-xs px-2.5 py-1 leading-tight font-sans',
   };
 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 font-medium rounded-sm border max-w-full break-words',
+        'inline-flex items-center gap-1 font-medium rounded-md border max-w-full break-words tabular-nums',
         variantStyles[variant],
         sizeStyles[size],
         className

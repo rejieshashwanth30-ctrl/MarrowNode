@@ -120,14 +120,14 @@ export function ProjectHeader({
       : 'neutral';
 
   return (
-    <div className="bg-surface border-b border-border px-3.5 py-3 sm:px-6 sm:py-4 dark:bg-[#151C17] dark:border-border-dark font-sans">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 min-w-0">
+    <div className="bg-surface border-b border-border px-4 py-4 sm:px-6 sm:py-5 dark:bg-[#131815] dark:border-[#212A24] font-sans">
+      <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3.5 min-w-0">
         {/* Left: Repo title, branch, and status badge */}
         <div className="min-w-0 flex-1">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 flex-wrap min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 flex-wrap min-w-0">
             <h1
               title={`${owner} / ${project.name}`}
-              className="text-base sm:text-lg font-semibold tracking-tight text-text-primary dark:text-white flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 min-w-0 break-words"
+              className="text-lg sm:text-xl font-semibold tracking-tight text-text-primary dark:text-[#EFF2EE] flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 min-w-0 break-words"
             >
               <span className="text-text-muted font-normal text-sm sm:text-base break-words">
                 {owner} /
@@ -220,35 +220,35 @@ export function ProjectHeader({
             </div>
           </div>
 
-          <div className="flex items-center gap-x-3 gap-y-1.5 sm:gap-4 mt-2 text-xs text-text-muted flex-wrap">
+          <div className="flex items-center gap-x-4 gap-y-1.5 mt-2.5 text-xs text-text-muted flex-wrap">
             <span className="inline-flex items-center gap-1.5">
-              <Code2 className="w-3.5 h-3.5 text-text-secondary shrink-0" />
-              <span>Language:</span>
-              <strong className="text-text-primary font-medium dark:text-[#EEF2EC]">
+              <Code2 className="w-3.5 h-3.5 text-text-subtle shrink-0" />
+              <span>Language</span>
+              <strong className="text-text-primary font-medium dark:text-[#DCE3DE]">
                 {project.primaryLanguage || 'Checking...'}
               </strong>
             </span>
 
             <span className="inline-flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-text-secondary shrink-0" />
-              <span>Framework:</span>
-              <strong className="text-text-primary font-medium dark:text-[#EEF2EC]">
+              <Layers className="w-3.5 h-3.5 text-text-subtle shrink-0" />
+              <span>Framework</span>
+              <strong className="text-text-primary font-medium dark:text-[#DCE3DE]">
                 {project.framework || 'Checking...'}
               </strong>
             </span>
 
             {project.database && (
               <span className="inline-flex items-center gap-1.5">
-                <Database className="w-3.5 h-3.5 text-text-secondary shrink-0" />
-                <span>Database:</span>
-                <strong className="text-text-primary font-medium dark:text-[#EEF2EC]">
+                <Database className="w-3.5 h-3.5 text-text-subtle shrink-0" />
+                <span>Database</span>
+                <strong className="text-text-primary font-medium dark:text-[#DCE3DE]">
                   {project.database}
                 </strong>
               </span>
             )}
 
             <span className="inline-flex items-center gap-1.5 text-text-muted">
-              <Clock className="w-3 h-3 shrink-0" />
+              <Clock className="w-3.5 h-3.5 text-text-subtle shrink-0" />
               <span>{lastAnalyzedText}</span>
             </span>
           </div>

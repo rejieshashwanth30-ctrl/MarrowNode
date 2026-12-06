@@ -131,22 +131,22 @@ export function Sidebar({ activeView, onSelectView, user, collapsed = false }: S
   const githubName = user?.githubConnection?.githubUsername;
 
   return (
-    <aside className="w-60 bg-surface border-r border-border h-full flex flex-col justify-between shrink-0 select-none font-sans dark:bg-[#131915] dark:border-border-dark">
+    <aside className="w-60 bg-surface-subtle/60 border-r border-border h-full flex flex-col justify-between shrink-0 select-none font-sans dark:bg-[#101512] dark:border-[#212A24]">
       {/* Top Header & Brand */}
       <div>
-        <div className="h-14 px-4 border-b border-border flex items-center justify-between dark:border-border-dark">
+        <div className="h-14 px-4 border-b border-border-subtle flex items-center justify-between dark:border-[#1E2621]">
           <Link href="/dashboard" className="flex items-center">
             <MarrowNodeLogo variant="full" size="md" />
           </Link>
-          <span className="text-[11px] font-sans uppercase tracking-wider text-forest bg-forest/10 px-2 py-0.5 rounded font-semibold dark:bg-forest/20 dark:text-[#88B094]">
+          <span className="text-[11px] font-mono text-text-muted border border-border bg-surface px-1.5 py-0.5 rounded dark:bg-[#171E1A] dark:border-[#28332B]">
             v2.4
           </span>
         </div>
 
         {/* Primary Navigation List */}
-        <div className="p-2 space-y-0.5">
-          <div className="px-2.5 py-1.5 text-[10px] font-sans uppercase tracking-wider text-text-muted font-medium">
-            Project
+        <div className="p-2.5 space-y-0.5">
+          <div className="px-2.5 py-1.5 text-[11px] font-medium text-text-muted">
+            Workspace
           </div>
 
           {navItems.map((item) => {
@@ -156,21 +156,21 @@ export function Sidebar({ activeView, onSelectView, user, collapsed = false }: S
                 key={item.id}
                 title={item.description}
                 onClick={() => onSelectView(item.id)}
-                className={`w-full flex items-center justify-between px-2.5 py-2 rounded text-xs font-sans transition-colors text-left ${
+                className={`relative w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[13px] font-sans transition-colors duration-150 text-left ${
                   isActive
-                    ? 'bg-charcoal text-white font-medium shadow-subtle dark:bg-forest'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface-muted dark:text-[#A7AFA9] dark:hover:bg-[#1A221D] dark:hover:text-white'
+                    ? 'bg-surface text-text-primary font-medium border border-border shadow-[0_1px_1px_rgba(20,23,21,0.04)] dark:bg-[#1A221D] dark:text-[#EFF2EE] dark:border-[#2C3730]'
+                    : 'text-text-secondary border border-transparent hover:text-text-primary hover:bg-surface-muted/60 dark:text-[#9CA69F] dark:hover:bg-[#161D19] dark:hover:text-white'
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <span className={isActive ? 'text-white' : 'text-text-muted'}>
+                {isActive && (
+                  <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-forest" />
+                )}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className={isActive ? 'text-forest dark:text-[#7FB093]' : 'text-text-muted'}>
                     {item.icon}
                   </span>
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </div>
-                {isActive && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-forest dark:bg-white" />
-                )}
               </button>
             );
           })}
@@ -178,22 +178,25 @@ export function Sidebar({ activeView, onSelectView, user, collapsed = false }: S
       </div>
 
       {/* Bottom Footer Section */}
-      <div className="border-t border-border p-2 space-y-1 dark:border-border-dark font-sans">
+      <div className="border-t border-border-subtle p-2.5 space-y-1.5 dark:border-[#1E2621] font-sans">
         {/* Settings button */}
         <button
           onClick={() => onSelectView('settings')}
-          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded text-xs font-sans transition-colors text-left ${
+          className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13px] font-sans transition-colors duration-150 text-left ${
             activeView === 'settings'
-              ? 'bg-charcoal text-white font-medium dark:bg-forest'
-              : 'text-text-secondary hover:text-text-primary hover:bg-surface-muted dark:text-[#A7AFA9] dark:hover:bg-[#1A221D]'
+              ? 'bg-surface text-text-primary font-medium border border-border shadow-[0_1px_1px_rgba(20,23,21,0.04)] dark:bg-[#1A221D] dark:text-[#EFF2EE] dark:border-[#2C3730]'
+              : 'text-text-secondary border border-transparent hover:text-text-primary hover:bg-surface-muted/60 dark:text-[#9CA69F] dark:hover:bg-[#161D19] dark:hover:text-white'
           }`}
         >
-          <Settings className="w-4 h-4 text-text-muted" />
+          {activeView === 'settings' && (
+            <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-forest" />
+          )}
+          <Settings className={`w-4 h-4 ${activeView === 'settings' ? 'text-forest dark:text-[#7FB093]' : 'text-text-muted'}`} />
           <span>Settings</span>
         </button>
 
         {/* GitHub Connection Status */}
-        <div className="px-2.5 py-2 rounded bg-surface-subtle border border-border/70 flex items-center justify-between text-xs font-sans text-text-muted dark:bg-[#18201B] dark:border-border-dark">
+        <div className="px-2.5 py-2 rounded-md bg-surface border border-border-subtle flex items-center justify-between text-xs font-sans text-text-muted dark:bg-[#151B17] dark:border-[#232C26]">
           <div className="flex items-center gap-1.5 truncate">
             <Github className="w-3.5 h-3.5 text-text-primary dark:text-white shrink-0" />
             <span className="truncate">
@@ -209,7 +212,7 @@ export function Sidebar({ activeView, onSelectView, user, collapsed = false }: S
         </div>
 
         {/* User Profile Mini Bar */}
-        <div className="pt-1 flex items-center justify-between px-2 py-1.5 rounded hover:bg-surface-muted transition-colors dark:hover:bg-[#18201B]">
+        <div className="pt-0.5 flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-surface-muted/60 transition-colors duration-150 dark:hover:bg-[#161D19]">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-6 h-6 rounded-full overflow-hidden bg-surface-muted flex items-center justify-center shrink-0 border border-border dark:border-border-dark text-text-muted">
               {user?.avatarUrl ? (

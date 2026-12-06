@@ -99,9 +99,9 @@ export function MobileNavigation({
       {/* 1. Bottom Nav Bar (Mobile only, persistent above safe-area) */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface/95 backdrop-blur-sm border-t border-border dark:bg-[#131915]/95 dark:border-[#2C3930] pb-[env(safe-area-inset-bottom)] font-sans shadow-[0_-2px_10px_rgba(0,0,0,0.05)] dark:shadow-[0_-2px_12px_rgba(0,0,0,0.35)]"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface border-t border-border dark:bg-[#131815] dark:border-[#242D27] pb-[env(safe-area-inset-bottom)] font-sans shadow-[0_-1px_4px_rgba(20,23,21,0.04)] dark:shadow-[0_-1px_6px_rgba(0,0,0,0.28)]"
       >
-        <div className="h-[var(--mobile-nav-height)] flex items-stretch justify-around px-1">
+        <div className="h-[var(--mobile-nav-height)] flex items-stretch justify-around px-1.5">
           {primaryNavItems.map((item) => {
             const isActive = activeView === item.id;
             return (
@@ -110,14 +110,14 @@ export function MobileNavigation({
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => onSelectView(item.id)}
-                className={`relative min-w-0 flex-1 flex flex-col items-center justify-center py-1.5 px-0.5 text-[10px] sm:text-[11px] font-sans transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest ${
+                className={`relative min-w-0 flex-1 flex flex-col items-center justify-center py-1.5 px-1 text-[11px] font-sans transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest ${
                   isActive
-                    ? 'text-forest font-semibold dark:text-[#98C8A5]'
-                    : 'text-text-secondary font-medium hover:text-text-primary dark:text-[#BAC4BC] dark:hover:text-white'
+                    ? 'text-forest font-semibold dark:text-[#86BA9B]'
+                    : 'text-text-secondary font-medium hover:text-text-primary dark:text-[#9CA69F] dark:hover:text-white'
                 }`}
               >
                 {isActive && (
-                  <span className="absolute top-0 left-3 right-3 h-[2px] rounded-full bg-forest dark:bg-[#98C8A5]" />
+                  <span className="absolute top-0 left-3 right-3 h-[2px] rounded-b bg-forest dark:bg-[#86BA9B]" />
                 )}
                 <span className="shrink-0">{item.icon}</span>
                 <span className="mt-1 truncate max-w-full leading-tight">{item.label}</span>
@@ -132,12 +132,12 @@ export function MobileNavigation({
         <div className="lg:hidden fixed inset-0 z-50 flex font-sans">
           {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-charcoal/50 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 bg-charcoal/55 transition-opacity"
             onClick={onClose}
           />
 
           {/* Drawer Pane */}
-          <div className="relative w-4/5 max-w-xs bg-surface border-r border-border h-full flex flex-col justify-between p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] overflow-y-auto z-10 dark:bg-[#131915] dark:border-[#2C3930] animate-in slide-in-from-left duration-200">
+          <div className="relative w-4/5 max-w-xs bg-surface border-r border-border h-full flex flex-col justify-between p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] overflow-y-auto z-10 dark:bg-[#131815] dark:border-[#242D27] animate-in slide-in-from-left duration-200">
             <div>
               {/* Header */}
               <div className="flex items-center justify-between pb-4 border-b border-border dark:border-[#2C3930]">
@@ -215,17 +215,21 @@ export function MobileNavigation({
                         onSelectView(item.id);
                         onClose();
                       }}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded text-xs font-sans transition-colors text-left ${
+                      className={`relative w-full flex items-center justify-between px-3 py-2.5 rounded-md text-[13px] font-sans transition-colors text-left ${
                         isActive
-                          ? 'bg-charcoal text-white font-medium dark:bg-forest'
-                          : 'text-text-secondary hover:text-text-primary hover:bg-surface-muted dark:text-[#C6CDC7] dark:hover:bg-[#1F2822] dark:hover:text-white'
+                          ? 'bg-surface-subtle text-text-primary font-semibold border border-border dark:bg-[#1B231E] dark:text-[#EFF2EE] dark:border-[#2C3730]'
+                          : 'text-text-secondary border border-transparent hover:text-text-primary hover:bg-surface-muted/70 dark:text-[#A4AEA6] dark:hover:bg-[#18201B] dark:hover:text-white'
                       }`}
                     >
+                      {isActive && (
+                        <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-forest" />
+                      )}
                       <div className="flex items-center gap-2.5">
-                        {item.icon}
+                        <span className={isActive ? 'text-forest dark:text-[#7FB093]' : 'text-text-muted'}>
+                          {item.icon}
+                        </span>
                         <span>{item.label}</span>
                       </div>
-                      {isActive && <span className="w-1.5 h-1.5 rounded-full bg-forest dark:bg-white" />}
                     </button>
                   );
                 })}
