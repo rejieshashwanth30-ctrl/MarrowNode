@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { AuthError, requireAuth, getOrCreateCurrentProfile } from '@/lib/auth';
+import { getSafeErrorResponse } from '@/lib/errors';
 import { listProjectPullRequestChecks } from '@/lib/services/pr-check';
 import { getGitHubTokenForCurrentUser } from '@/lib/github/client';
 import { fetchRepoPullRequests, type GitHubPullRequestSummary } from '@/lib/github/pr-client';
@@ -75,11 +76,12 @@ export async function GET(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
     }
-    console.error('[MarrowNode Pull Requests Route Error]:', error);
-    return NextResponse.json(
-      { error: error?.message || 'Failed to load Pull Request checks.' },
-      { status: 500 }
+    const safe = getSafeErrorResponse(
+      error,
+      'Failed to load Pull Request checks.',
+      `pull-requests.GET projectId=${params.id}`
     );
+    return NextResponse.json({ error: safe.message }, { status: safe.statusCode });
   }
 }
 

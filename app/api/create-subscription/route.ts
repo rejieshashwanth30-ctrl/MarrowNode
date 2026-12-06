@@ -3,6 +3,7 @@ import { AuthError, getOrCreateCurrentProfile, requireAuth } from '@/lib/auth';
 import { ensureMarrowNodeSchema } from '@/lib/db/init';
 import { prisma } from '@/lib/prisma';
 import { PRICING_PLANS } from '@/lib/payments/plans';
+import { logEntitlementAuditEvent } from '@/lib/payments/entitlements';
 import {
   CreateSubscriptionRequestSchema,
   buildOrderReceipt,
@@ -87,6 +88,19 @@ export async function POST(request: NextRequest) {
         verificationStatus: 'pending',
         entitlementGranted: false,
       },
+    });
+
+    await logEntitlementAuditEvent({
+      userId: profile.id,
+      eventType: 'PLAN_SELECTED',
+      planTier: planId,
+      metadata: { amount: planSpec.pricePaise, currency: 'INR' },
+    });
+    await logEntitlementAuditEvent({
+      userId: profile.id,
+      eventType: 'CHECKOUT_STARTED',
+      planTier: planId,
+      metadata: { subscriptionId: String(subscription.id) },
     });
 
     return NextResponse.json({

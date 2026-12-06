@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { AuthError, getOrCreateCurrentProfile, requireAuth } from '@/lib/auth';
 import { ensureMarrowNodeSchema } from '@/lib/db/init';
 import { prisma } from '@/lib/prisma';
-import { getUserRepoEntitlements } from '@/lib/payments/entitlements';
+import { getUserRepoEntitlements, logEntitlementAuditEvent } from '@/lib/payments/entitlements';
 import { cancelSubscriptionOnGateway, classifyRazorpayError } from '@/lib/payments/razorpay';
 
 export const dynamic = 'force-dynamic';
@@ -30,11 +30,24 @@ export async function POST() {
       ? new Date(cancelled.current_end * 1000)
       : profile.currentPeriodEnd;
 
+    const now = new Date();
     await prisma.user.update({
       where: { id: profile.id },
       data: {
         subscriptionStatus: 'canceled',
+        cancelAtPeriodEnd: Boolean(periodEnd && periodEnd > now),
+        cancelledAt: profile.cancelledAt || now,
         ...(periodEnd ? { currentPeriodEnd: periodEnd } : {}),
+      },
+    });
+
+    await logEntitlementAuditEvent({
+      userId: profile.id,
+      eventType: 'SUBSCRIPTION_CANCELLED',
+      planTier: profile.planTier,
+      metadata: {
+        subscriptionId: profile.subscriptionId,
+        currentPeriodEnd: periodEnd ? periodEnd.toISOString() : null,
       },
     });
 
@@ -42,8 +55,8 @@ export async function POST() {
     return NextResponse.json({
       success: true,
       message: periodEnd
-        ? `Subscription canceled. Your active slots remain unlocked until ${periodEnd.toLocaleDateString()}.`
-        : 'Subscription canceled.',
+        ? `Your subscription is cancelled and will remain active until ${periodEnd.toLocaleDateString()}.`
+        : 'Your subscription is cancelled.',
       entitlement: snapshot.entitlement,
       slots: snapshot.slots,
     });

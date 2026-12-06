@@ -87,6 +87,7 @@ export interface GatewaySubscriptionEntity {
   plan_id: string;
   status: string;
   customer_id: string | null;
+  start_at?: number | null;
   current_start: number | null;
   current_end: number | null;
   ended_at: number | null;
@@ -399,6 +400,7 @@ export async function fetchSubscriptionFromGateway(
     plan_id: String(raw?.plan_id || ''),
     status: String(raw?.status || 'created'),
     customer_id: raw?.customer_id ? String(raw.customer_id) : null,
+    start_at: typeof raw?.start_at === 'number' ? raw.start_at : null,
     current_start: typeof raw?.current_start === 'number' ? raw.current_start : null,
     current_end: typeof raw?.current_end === 'number' ? raw.current_end : null,
     ended_at: typeof raw?.ended_at === 'number' ? raw.ended_at : null,
@@ -423,6 +425,7 @@ export async function cancelSubscriptionOnGateway(
     plan_id: String(raw?.plan_id || ''),
     status: String(raw?.status || 'cancelled'),
     customer_id: raw?.customer_id ? String(raw.customer_id) : null,
+    start_at: typeof raw?.start_at === 'number' ? raw.start_at : null,
     current_start: typeof raw?.current_start === 'number' ? raw.current_start : null,
     current_end: typeof raw?.current_end === 'number' ? raw.current_end : null,
     ended_at: typeof raw?.ended_at === 'number' ? raw.ended_at : null,

@@ -98,6 +98,7 @@ export function RepositorySelector({
 
   // Selection & Connect state
   const [selectedRepo, setSelectedRepo] = useState<RepositoryItem | null>(null);
+  const [batchSelectedMap, setBatchSelectedMap] = useState<Record<string, RepositoryItem>>({});
   const [confirmLifetimeLock, setConfirmLifetimeLock] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
@@ -285,6 +286,67 @@ export function RepositorySelector({
   const remainingSlots = entitlement?.remainingSlots ?? Math.max(0, repoLimit - activeReposCount);
   const isAtFreeLimit = Boolean(entitlement && tier === 'free' && remainingSlots <= 0);
   const isAtPaidLimit = Boolean(entitlement && tier !== 'free' && remainingSlots <= 0);
+  const batchSelectedList = Object.values(batchSelectedMap);
+  const batchSelectedCount = batchSelectedList.length;
+  const batchNeedsLifetimeConfirm = Boolean(
+    tier === 'lifetime_5' && batchSelectedList.some((r) => !r.alreadyConnected || r.repoStatus === 'frozen')
+  );
+
+  const toggleBatchSelection = (repo: RepositoryItem) => {
+    if (repo.isLockedForConnect) {
+      setConnectError('This repository is locked on your current plan. Upgrade to activate another repository.');
+      setConnectUpgradeRequired(true);
+      setSelectedRepo(repo);
+      return;
+    }
+    const key = repo.fullName.toLowerCase();
+    setBatchSelectedMap((prev) => {
+      if (prev[key]) {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      if (Object.keys(prev).length >= remainingSlots) {
+        return prev;
+      }
+      return { ...prev, [key]: repo };
+    });
+  };
+
+  const handleActivateSelectedBatch = async () => {
+    if (batchSelectedList.length === 0) return;
+    setIsConnecting(true);
+    setConnectError(null);
+    setConnectUpgradeRequired(false);
+
+    try {
+      const res = await fetch('/api/github/repositories/activate-slots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          repositories: batchSelectedList.map((r) => ({ owner: r.owner, name: r.name })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.entitlement) setEntitlement(data.entitlement);
+        setConnectUpgradeRequired(Boolean(data.upgradeRequired));
+        setConnectError(data.error || 'Failed to activate selected repositories.');
+        setIsConnecting(false);
+        return;
+      }
+
+      repoCache.clear();
+      setBatchSelectedMap({});
+      if (data.entitlement) setEntitlement(data.entitlement);
+      if (onRepositoryConnected) {
+        onRepositoryConnected(data.project, data.repository);
+      }
+    } catch (err: any) {
+      setConnectError(err?.message || 'Failed to activate selected repositories.');
+      setIsConnecting(false);
+    }
+  };
   const needsLifetimeConfirmation = Boolean(
     selectedRepo &&
       tier === 'lifetime_5' &&
@@ -375,7 +437,9 @@ export function RepositorySelector({
                   <p className="text-[11px] text-text-secondary dark:text-[#A8B7AE]">
                     {isAtPaidLimit
                       ? `All ${repoLimit} active slots are in use. Upgrade tier to add more concurrent repositories.`
-                      : `${remainingSlots} unlocked ${remainingSlots === 1 ? 'slot' : 'slots'} available (${entitlement.swapsRemaining30Days}/${entitlement.swapsLimit30Days} swaps left in 30d).`}
+                      : `Your ${entitlement.planName} plan includes up to ${repoLimit} active repositories. Choose the repositories you want (${remainingSlots} ${
+                          remainingSlots === 1 ? 'slot' : 'slots'
+                        } available).`}
                   </p>
                 </div>
               </div>
@@ -409,10 +473,10 @@ export function RepositorySelector({
                     </Badge>
                   </div>
                   <h3 className="text-sm font-bold text-text-primary dark:text-white">
-                    Repository Limit Reached — Upgrade to Add More
+                    Your Free Repository Is Active — Upgrade to Activate Another
                   </h3>
                   <p className="text-xs text-text-secondary dark:text-[#A9B5AD] leading-relaxed">
-                    Free accounts allow 1 active repository. Upgrade to Starter (₹90/mo · 3 repos), Pro (₹279/mo · 15 repos), or Founder Lifetime (₹999 one-time · 5 repos forever).
+                    Your Free plan includes 1 active repository. Upgrade to Starter (₹90/mo · up to 3 active repos), Pro (₹279/mo · up to 15 active repos), or Founder Lifetime (₹999 one-time · up to 5 selected repos) to activate another repository.
                   </p>
                 </div>
 
@@ -436,9 +500,9 @@ export function RepositorySelector({
                 <Unlock className="w-3.5 h-3.5 text-forest dark:text-[#86EFAC] shrink-0" />
                 <span>
                   <strong className="text-text-primary dark:text-white">
-                    Free Plan ({activeReposCount}/1 active repo):
+                    Choose 1 repository to get started:
                   </strong>{' '}
-                  Connect 1 repository free, or scale up anytime (Starter ₹90/mo · Pro ₹279/mo · Lifetime ₹999).
+                  Free plan includes 1 active repository, or upgrade anytime (Starter ₹90/mo · Pro ₹279/mo · Founder ₹999).
                 </span>
               </div>
               {onUpgradeClick && (
@@ -779,134 +843,271 @@ export function RepositorySelector({
                 </p>
               </div>
             ) : (
-              /* State 4: Repository List */
-              <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
-                {repositories.map((repo) => (
-                  <div
-                    key={repo.id}
-                    onClick={() => {
-                      setConnectError(null);
-                      setConnectUpgradeRequired(false);
-                      setConfirmLifetimeLock(false);
-                      setSelectedRepo(repo);
-                    }}
-                    className={`p-3 sm:p-3.5 rounded-xl border cursor-pointer transition-all duration-150 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 group min-w-0 ${
-                      repo.isLockedForConnect
-                        ? 'bg-surface/60 border-border/80 hover:border-forest/40 dark:bg-[#141A16] dark:border-[#232E27] dark:hover:border-[#395843]'
-                        : 'bg-surface border-border hover:border-forest hover:bg-forest/[0.03] dark:bg-[#161E19] dark:border-[#26342B] dark:hover:border-[#3D6B4C] dark:hover:bg-[#19231D]'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap min-w-0">
-                        <span className="text-xs sm:text-sm font-semibold text-text-primary group-hover:text-forest transition-colors dark:text-white dark:group-hover:text-[#92D6AA] break-all min-w-0">
-                          {repo.fullName}
-                        </span>
-
-                        <Badge variant="neutral" size="xs" className="gap-1">
-                          {repo.isPrivate ? (
-                            <>
-                              <Lock className="w-2.5 h-2.5 text-copper" /> Private
-                            </>
-                          ) : (
-                            <>
-                              <Globe className="w-2.5 h-2.5 text-forest dark:text-[#86EFAC]" /> Public
-                            </>
-                          )}
-                        </Badge>
-
-                        {repo.isFork && (
-                          <Badge variant="neutral" size="xs" className="gap-0.5">
-                            <GitFork className="w-2.5 h-2.5" /> Fork
-                          </Badge>
-                        )}
-
-                        {repo.alreadyConnected && repo.repoStatus !== 'frozen' && (
-                          <Badge variant="success" size="xs" className="gap-0.5">
-                            <CheckCircle2 className="w-2.5 h-2.5" />{' '}
-                            {repo.accessSource === 'lifetime_slot' ? 'Lifetime' : `Active (${repo.slotNumber})`}
-                          </Badge>
-                        )}
-
-                        {repo.repoStatus === 'frozen' && (
-                          <Badge variant="copper" size="xs" className="gap-1">
-                            <Lock className="w-2.5 h-2.5" /> Frozen
-                          </Badge>
-                        )}
-
-                        {repo.isLockedForConnect && repo.repoStatus !== 'frozen' && (
-                          <Badge variant="copper" size="xs" className="gap-1">
-                            <Lock className="w-2.5 h-2.5" /> Upgrade
-                          </Badge>
-                        )}
-                      </div>
-
-                      {repo.description && (
-                        <p className="text-xs text-text-muted line-clamp-2 sm:truncate max-w-lg">
-                          {repo.description}
-                        </p>
-                      )}
-
-                      <div className="flex items-center flex-wrap gap-3 text-[11px] text-text-muted">
-                        {repo.language && (
-                          <span className="flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-forest dark:bg-[#7CE0A3]" />
-                            <span>{repo.language}</span>
-                          </span>
-                        )}
-
-                        {repo.stargazersCount > 0 && (
-                          <span className="flex items-center gap-1">
-                            <Star className="w-3 h-3 text-copper" />
-                            <span>{repo.stargazersCount}</span>
-                          </span>
-                        )}
-
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          <span>{new Date(repo.updatedAt).toLocaleDateString()}</span>
-                        </span>
-                      </div>
+              /* State 4: Explicit Multi-Repository Slot Selection List */
+              <div className="space-y-2.5">
+                {remainingSlots > 0 && (
+                  <div className="rounded-lg border border-border bg-surface-subtle/70 dark:bg-[#17201A] dark:border-[#26352B] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-text-primary dark:text-white">
+                        {batchSelectedCount} / {remainingSlots} {remainingSlots === 1 ? 'repository' : 'repositories'} selected
+                      </span>
+                      <span className="text-[11px] text-text-muted">
+                        ({remainingSlots} {remainingSlots === 1 ? 'slot' : 'slots'} available)
+                      </span>
                     </div>
-
-                    <Button
-                      type="button"
-                      variant={repo.isLockedForConnect ? 'outline' : 'secondary'}
-                      size="sm"
-                      className={`w-full sm:w-auto h-9 sm:h-8 text-xs font-sans font-medium shrink-0 transition-all ${
-                        repo.isLockedForConnect
-                          ? 'text-text-secondary border-border group-hover:border-forest/50 group-hover:text-forest dark:group-hover:text-[#86EFAC]'
-                          : 'group-hover:bg-forest group-hover:text-white group-hover:border-forest'
-                      }`}
-                    >
-                      {repo.repoStatus === 'frozen' ? (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Lock className="w-3 h-3 text-copper" />
-                          <span>Unfreeze</span>
-                        </span>
-                      ) : repo.isLockedForConnect ? (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Lock className="w-3 h-3 text-copper" />
-                          <span>Locked</span>
-                        </span>
-                      ) : (
-                        <span>{repo.alreadyConnected ? 'Open' : 'Select'}</span>
-                      )}
-                    </Button>
+                    {batchSelectedCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBatchSelectedMap({});
+                          setConfirmLifetimeLock(false);
+                        }}
+                        className="text-[11px] text-text-muted hover:text-text-primary dark:hover:text-white underline"
+                      >
+                        Clear selection
+                      </button>
+                    )}
                   </div>
-                ))}
+                )}
 
-                {/* Load More Button */}
-                {hasMore && (
-                  <div className="pt-2 text-center">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => fetchRepos(page + 1, true)}
-                      loading={loadingMore}
-                      className="w-full sm:w-auto text-xs font-sans"
-                    >
-                      <span>{loadingMore ? 'Loading more…' : 'Load more repositories'}</span>
-                    </Button>
+                <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                  {repositories.map((repo) => {
+                    const isChecked = Boolean(batchSelectedMap[repo.fullName.toLowerCase()]);
+                    const canPickIntoSlot =
+                      !repo.isLockedForConnect &&
+                      (!repo.alreadyConnected || repo.repoStatus === 'frozen') &&
+                      remainingSlots > 0;
+                    const maxReachedForExtra = !isChecked && batchSelectedCount >= remainingSlots;
+
+                    return (
+                      <div
+                        key={repo.id}
+                        onClick={() => {
+                          if (canPickIntoSlot) {
+                            if (!maxReachedForExtra || isChecked) {
+                              toggleBatchSelection(repo);
+                            }
+                            return;
+                          }
+                          setConnectError(null);
+                          setConnectUpgradeRequired(false);
+                          setConfirmLifetimeLock(false);
+                          setSelectedRepo(repo);
+                        }}
+                        className={`p-3 sm:p-3.5 rounded-xl border cursor-pointer transition-all duration-150 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 group min-w-0 ${
+                          isChecked
+                            ? 'bg-forest/10 border-forest ring-1 ring-forest dark:bg-[#1A2D21] dark:border-[#62C58B]'
+                            : repo.isLockedForConnect
+                            ? 'bg-surface/60 border-border/80 hover:border-forest/40 dark:bg-[#141A16] dark:border-[#232E27] dark:hover:border-[#395843]'
+                            : 'bg-surface border-border hover:border-forest hover:bg-forest/[0.03] dark:bg-[#161E19] dark:border-[#26342B] dark:hover:border-[#3D6B4C] dark:hover:bg-[#19231D]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1 flex items-start gap-2.5">
+                          {canPickIntoSlot && (
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${repo.fullName}`}
+                              checked={isChecked}
+                              disabled={maxReachedForExtra && !isChecked}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => toggleBatchSelection(repo)}
+                              className="mt-1 accent-forest h-4 w-4 shrink-0 cursor-pointer disabled:opacity-40"
+                            />
+                          )}
+
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap min-w-0">
+                              <span className="text-xs sm:text-sm font-semibold text-text-primary group-hover:text-forest transition-colors dark:text-white dark:group-hover:text-[#92D6AA] break-all min-w-0">
+                                {repo.fullName}
+                              </span>
+
+                              <Badge variant="neutral" size="xs" className="gap-1">
+                                {repo.isPrivate ? (
+                                  <>
+                                    <Lock className="w-2.5 h-2.5 text-copper" /> Private
+                                  </>
+                                ) : (
+                                  <>
+                                    <Globe className="w-2.5 h-2.5 text-forest dark:text-[#86EFAC]" /> Public
+                                  </>
+                                )}
+                              </Badge>
+
+                              {repo.isFork && (
+                                <Badge variant="neutral" size="xs" className="gap-0.5">
+                                  <GitFork className="w-2.5 h-2.5" /> Fork
+                                </Badge>
+                              )}
+
+                              {isChecked && (
+                                <Badge variant="forest" size="xs" className="gap-0.5">
+                                  <CheckCircle2 className="w-2.5 h-2.5" /> Selected
+                                </Badge>
+                              )}
+
+                              {repo.alreadyConnected && repo.repoStatus !== 'frozen' && (
+                                <Badge variant="success" size="xs" className="gap-0.5">
+                                  <CheckCircle2 className="w-2.5 h-2.5" />{' '}
+                                  {repo.accessSource === 'lifetime_slot' ? 'Lifetime · Active' : `Active (Slot ${repo.slotNumber})`}
+                                </Badge>
+                              )}
+
+                              {repo.repoStatus === 'frozen' && !canPickIntoSlot && (
+                                <Badge variant="copper" size="xs" className="gap-1">
+                                  <Lock className="w-2.5 h-2.5" /> Locked
+                                </Badge>
+                              )}
+
+                              {repo.repoStatus === 'frozen' && canPickIntoSlot && !isChecked && (
+                                <Badge variant="neutral" size="xs" className="gap-1">
+                                  Available to Re-activate
+                                </Badge>
+                              )}
+
+                              {repo.isLockedForConnect && repo.repoStatus !== 'frozen' && (
+                                <Badge variant="copper" size="xs" className="gap-1">
+                                  <Lock className="w-2.5 h-2.5" /> Upgrade Required
+                                </Badge>
+                              )}
+                            </div>
+
+                            {repo.description && (
+                              <p className="text-xs text-text-muted line-clamp-2 sm:truncate max-w-lg">
+                                {repo.description}
+                              </p>
+                            )}
+
+                            <div className="flex items-center flex-wrap gap-3 text-[11px] text-text-muted">
+                              {repo.language && (
+                                <span className="flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-forest dark:bg-[#7CE0A3]" />
+                                  <span>{repo.language}</span>
+                                </span>
+                              )}
+
+                              {repo.stargazersCount > 0 && (
+                                <span className="flex items-center gap-1">
+                                  <Star className="w-3 h-3 text-copper" />
+                                  <span>{repo.stargazersCount}</span>
+                                </span>
+                              )}
+
+                              <span className="flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                <span>{new Date(repo.updatedAt).toLocaleDateString()}</span>
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <Button
+                          type="button"
+                          variant={isChecked ? 'primary' : repo.isLockedForConnect ? 'outline' : 'secondary'}
+                          size="sm"
+                          disabled={canPickIntoSlot && maxReachedForExtra && !isChecked}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (canPickIntoSlot) {
+                              toggleBatchSelection(repo);
+                              return;
+                            }
+                            setConnectError(null);
+                            setConnectUpgradeRequired(false);
+                            setConfirmLifetimeLock(false);
+                            setSelectedRepo(repo);
+                          }}
+                          className={`w-full sm:w-auto h-9 sm:h-8 text-xs font-sans font-medium shrink-0 transition-all ${
+                            repo.isLockedForConnect
+                              ? 'text-text-secondary border-border group-hover:border-forest/50 group-hover:text-forest dark:group-hover:text-[#86EFAC]'
+                              : isChecked
+                              ? ''
+                              : 'group-hover:bg-forest group-hover:text-white group-hover:border-forest'
+                          }`}
+                        >
+                          {repo.repoStatus === 'frozen' && !canPickIntoSlot ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <Lock className="w-3 h-3 text-copper" />
+                              <span>Locked</span>
+                            </span>
+                          ) : repo.isLockedForConnect ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <Lock className="w-3 h-3 text-copper" />
+                              <span>Upgrade</span>
+                            </span>
+                          ) : canPickIntoSlot ? (
+                            <span>{isChecked ? 'Selected ✓' : 'Select'}</span>
+                          ) : (
+                            <span>Open</span>
+                          )}
+                        </Button>
+                      </div>
+                    );
+                  })}
+
+                  {/* Load More Button */}
+                  {hasMore && (
+                    <div className="pt-2 text-center">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => fetchRepos(page + 1, true)}
+                        loading={loadingMore}
+                        className="w-full sm:w-auto text-xs font-sans"
+                      >
+                        <span>{loadingMore ? 'Loading more…' : 'Load more repositories'}</span>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Sticky Batch Confirmation Footer */}
+                {batchSelectedCount > 0 && (
+                  <div className="rounded-xl border border-forest/40 bg-forest/8 dark:bg-[#15241B] dark:border-[#346146] p-3.5 space-y-3">
+                    {batchNeedsLifetimeConfirm && (
+                      <label className="flex items-start gap-2 cursor-pointer text-[11px] text-text-primary dark:text-white">
+                        <input
+                          type="checkbox"
+                          checked={confirmLifetimeLock}
+                          onChange={(e) => setConfirmLifetimeLock(e.target.checked)}
+                          className="mt-0.5 accent-forest shrink-0"
+                        />
+                        <span>
+                          I understand selected repositories will occupy Founder Lifetime slots and lock permanently after a 24-hour grace period.
+                        </span>
+                      </label>
+                    )}
+
+                    {connectError && (
+                      <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{connectError}</span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <span className="text-xs text-text-secondary dark:text-[#C5D6CA]">
+                        Ready to activate <strong>{batchSelectedCount}</strong> selected{' '}
+                        {batchSelectedCount === 1 ? 'repository' : 'repositories'}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="md"
+                        loading={isConnecting}
+                        disabled={batchNeedsLifetimeConfirm && !confirmLifetimeLock}
+                        onClick={handleActivateSelectedBatch}
+                        className="w-full sm:w-auto text-xs font-semibold gap-1.5"
+                      >
+                        <span>
+                          {isConnecting
+                            ? 'Activating slots…'
+                            : `Activate selected ${
+                                batchSelectedCount === 1 ? 'repository' : 'repositories'
+                              } (${batchSelectedCount})`}
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
                   </div>
                 )}
               </div>

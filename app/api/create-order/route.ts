@@ -12,6 +12,7 @@ import {
   createRazorpayClient,
 } from '@/lib/payments/razorpay';
 import { PRICING_PLANS } from '@/lib/payments/plans';
+import { logEntitlementAuditEvent } from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -120,6 +121,21 @@ export async function POST(request: NextRequest) {
         entitlementGranted: false,
       },
     });
+
+    if (profile?.id) {
+      await logEntitlementAuditEvent({
+        userId: profile.id,
+        eventType: 'PLAN_SELECTED',
+        planTier: effectivePlanId,
+        metadata: { amount: Number(order.amount), currency: effectiveCurrency },
+      });
+      await logEntitlementAuditEvent({
+        userId: profile.id,
+        eventType: 'CHECKOUT_STARTED',
+        planTier: effectivePlanId,
+        metadata: { orderId: order.id },
+      });
+    }
 
     return NextResponse.json({
       order_id: order.id,

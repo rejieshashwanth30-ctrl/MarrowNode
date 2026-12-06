@@ -1252,6 +1252,10 @@ export default function DashboardPage() {
               customerEmail={user?.email}
               initialEntitlement={entitlement}
               onEntitlementUpdated={handleEntitlementUpdated}
+              onSelectRepositoriesAfterPayment={() => {
+                setShowUpgradeModal(false);
+                setShowRepoModal(true);
+              }}
             />
           </div>
         </div>

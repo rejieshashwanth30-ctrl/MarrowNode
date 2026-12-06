@@ -14,6 +14,7 @@ import {
   isMonthlyPlanTier,
   normalizePlanTier,
   normalizeSubscriptionStatus,
+  type EntitlementAuditEventType,
   type PlanTier,
   type RepoAccessSource,
   type RepoAccessType,
@@ -40,10 +41,20 @@ export interface EntitlementSummary {
   planTier: PlanTier;
   planName: string;
   planType: 'FREE' | 'STARTER_MONTHLY' | 'PRO_MONTHLY' | 'LIFETIME_5' | 'PREMIUM';
+  billingType: 'NONE' | 'MONTHLY' | 'ONE_TIME';
+  durationType: 'UNLIMITED' | 'CURRENT_BILLING_PERIOD' | 'LIFETIME';
   isPremium: boolean;
   isLifetime: boolean;
+  founderLifetime: boolean;
   subscriptionStatus: SubscriptionStatus;
+  subscriptionStartedAt: string | null;
+  currentPeriodStart: string | null;
   currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  cancelledAt: string | null;
+  daysRemaining: number | null;
+  expiredSubscriptionEndedAt: string | null;
+  freeRepoLockedByActivation: boolean;
   subscriptionId: string | null;
   lifetimeSlotsTotal: number;
   lifetimeSlotsUsed: number;
@@ -131,6 +142,32 @@ export class PaymentVerificationError extends Error {
     this.name = 'PaymentVerificationError';
     this.statusCode = statusCode;
     this.code = code;
+  }
+}
+
+export async function logEntitlementAuditEvent(params: {
+  userId: string;
+  eventType: EntitlementAuditEventType;
+  planTier?: string | null;
+  projectId?: string | null;
+  repoFullName?: string | null;
+  metadata?: Record<string, unknown>;
+  tx?: Prisma.TransactionClient;
+}) {
+  try {
+    const client = params.tx || prisma;
+    await client.entitlementAuditLog.create({
+      data: {
+        userId: params.userId,
+        eventType: params.eventType,
+        planTier: params.planTier || null,
+        projectId: params.projectId || null,
+        repoFullName: params.repoFullName || null,
+        metadataJson: (params.metadata || {}) as Prisma.InputJsonValue,
+      },
+    });
+  } catch {
+    // Non-blocking audit trail; never interrupt core billing flows
   }
 }
 
@@ -233,12 +270,15 @@ export async function reconcileRepositoryFreezeState(userId: string) {
   });
 
   // Sync expired monthly user fields cleanly if period elapsed while still marked active/canceled
+  const monthlyJustExpired =
+    isMonthlyPlanTier(state.storedTier) &&
+    !state.monthlyActive &&
+    (user.subscriptionStatus === 'active' || user.subscriptionStatus === 'canceled');
+
   const needsUserSync =
     user.repositoryLimit !== state.allowedRepoLimit ||
     user.isPremium !== state.isPremium ||
-    (isMonthlyPlanTier(state.storedTier) &&
-      !state.monthlyActive &&
-      user.subscriptionStatus === 'active');
+    monthlyJustExpired;
 
   if (needsUserSync) {
     await prisma.user.update({
@@ -247,13 +287,30 @@ export async function reconcileRepositoryFreezeState(userId: string) {
         repositoryLimit: state.allowedRepoLimit,
         isPremium: state.isPremium,
         planType: state.effectiveTier.toUpperCase(),
-        ...(isMonthlyPlanTier(state.storedTier) &&
-        !state.monthlyActive &&
-        user.subscriptionStatus === 'active'
-          ? { subscriptionStatus: 'past_due' }
+        ...(monthlyJustExpired
+          ? { subscriptionStatus: 'expired', cancelAtPeriodEnd: false }
           : {}),
       },
     });
+    if (monthlyJustExpired) {
+      await logEntitlementAuditEvent({
+        userId,
+        eventType: 'SUBSCRIPTION_EXPIRED',
+        planTier: state.storedTier,
+        metadata: {
+          endedAt: user.currentPeriodEnd?.toISOString() || null,
+          downgradedTo: state.effectiveTier,
+        },
+      });
+      if (state.effectiveTier === 'free') {
+        await logEntitlementAuditEvent({
+          userId,
+          eventType: 'PLAN_DOWNGRADED',
+          planTier: 'free',
+          metadata: { fromPlanTier: state.storedTier },
+        });
+      }
+    }
   }
 
   if (projects.length === 0) return;
@@ -263,7 +320,7 @@ export async function reconcileRepositoryFreezeState(userId: string) {
   let remainingTotalBudget = state.allowedRepoLimit;
   let freeSlotAssigned = false;
 
-  // Priority pass 1: Keep explicitly locked lifetime_slot repositories active up to lifetimeSlotsTotal
+  // Priority pass 1: Keep already-active lifetime_slot repositories active up to lifetimeSlotsTotal
   const targetByProjectId = new Map<
     string,
     {
@@ -277,7 +334,7 @@ export async function reconcileRepositoryFreezeState(userId: string) {
 
   for (const proj of projects) {
     const repo = proj.repository;
-    if (!repo) continue;
+    if (!repo || repo.status === 'frozen') continue;
     if (
       repo.accessSource === 'lifetime_slot' &&
       remainingLifetimeBudget > 0 &&
@@ -295,20 +352,16 @@ export async function reconcileRepositoryFreezeState(userId: string) {
     }
   }
 
-  // Priority pass 2: Preserve 1 free_slot active repository (prefer existing free_slot active repo)
+  // Priority pass 2: Preserve 1 already-active free_slot repository (or deterministic first active fallback on downgrade)
+  const activePool = projects.filter((p) => p.repository && p.repository.status !== 'frozen');
   const freeCandidate =
-    projects.find(
-      (p) =>
-        p.repository &&
-        !targetByProjectId.has(p.id) &&
-        p.repository.accessSource === 'free_slot' &&
-        p.repository.status === 'active'
+    activePool.find(
+      (p) => !targetByProjectId.has(p.id) && p.repository?.accessSource === 'free_slot'
     ) ||
-    projects.find((p) => p.repository && !targetByProjectId.has(p.id) && p.isActive) ||
-    projects.find((p) => p.repository && !targetByProjectId.has(p.id));
+    activePool.find((p) => !targetByProjectId.has(p.id) && p.isActive) ||
+    activePool.find((p) => !targetByProjectId.has(p.id));
 
   if (freeCandidate && freeCandidate.repository && remainingTotalBudget > 0 && !freeSlotAssigned) {
-    // When on lifetime_5 alone without free overflow, keep free/lifetime unified cleanly
     const assignLifetimeOnPureLtd =
       state.effectiveTier === 'lifetime_5' && remainingLifetimeBudget > 0;
     if (assignLifetimeOnPureLtd) {
@@ -334,12 +387,14 @@ export async function reconcileRepositoryFreezeState(userId: string) {
     }
   }
 
-  // Pass 3: Allocate remaining subscription / lifetime slots or freeze excess repositories
+  // Pass 3: Keep ALREADY-ACTIVE repositories within remaining budget; NEVER auto-unfreeze frozen repos on upgrade!
   for (const proj of projects) {
     const repo = proj.repository;
     if (!repo || targetByProjectId.has(proj.id)) continue;
 
-    if (remainingLifetimeBudget > 0 && remainingTotalBudget > 0) {
+    const wasFrozen = repo.status === 'frozen';
+
+    if (!wasFrozen && remainingLifetimeBudget > 0 && remainingTotalBudget > 0) {
       remainingLifetimeBudget--;
       remainingTotalBudget--;
       targetByProjectId.set(proj.id, {
@@ -349,7 +404,7 @@ export async function reconcileRepositoryFreezeState(userId: string) {
         isLifetimeLocked: true,
         lockedAt: repo.lockedAt || now,
       });
-    } else if (remainingTotalBudget > 0) {
+    } else if (!wasFrozen && remainingTotalBudget > 0) {
       remainingTotalBudget--;
       targetByProjectId.set(proj.id, {
         status: 'active',
@@ -359,7 +414,7 @@ export async function reconcileRepositoryFreezeState(userId: string) {
         lockedAt: null,
       });
     } else {
-      // Freeze excess repository while preserving historical data, analyses, commits, ASTs & accessSource lineage
+      // Keep previously frozen repos frozen until explicitly selected by the user, OR freeze newly excess repos
       targetByProjectId.set(proj.id, {
         status: 'frozen',
         accessSource:
@@ -371,8 +426,9 @@ export async function reconcileRepositoryFreezeState(userId: string) {
     }
   }
 
-  // Persist only changed Repository rows
+  // Persist only changed Repository rows and record audit logs on freeze transitions
   const updates: Promise<any>[] = [];
+  const newlyFrozen: Array<{ projectId: string; fullName: string }> = [];
   for (const proj of projects) {
     const repo = proj.repository;
     const next = targetByProjectId.get(proj.id);
@@ -385,6 +441,9 @@ export async function reconcileRepositoryFreezeState(userId: string) {
       Boolean(repo.isLifetimeLocked) !== next.isLifetimeLocked;
 
     if (changed) {
+      if (repo.status !== 'frozen' && next.status === 'frozen') {
+        newlyFrozen.push({ projectId: proj.id, fullName: repo.fullName || proj.name });
+      }
       updates.push(
         prisma.repository.update({
           where: { id: repo.id },
@@ -402,6 +461,16 @@ export async function reconcileRepositoryFreezeState(userId: string) {
 
   if (updates.length > 0) {
     await Promise.all(updates);
+  }
+  for (const f of newlyFrozen) {
+    await logEntitlementAuditEvent({
+      userId,
+      eventType: 'REPOSITORY_LOCKED',
+      planTier: state.effectiveTier,
+      projectId: f.projectId,
+      repoFullName: f.fullName,
+      metadata: { reason: 'entitlement_limit' },
+    });
   }
 
   // Ensure active Project is never pointing to a frozen repository
@@ -443,7 +512,11 @@ export async function getUserRepoEntitlements(userId: string) {
         id: true,
         planTier: true,
         subscriptionStatus: true,
+        subscriptionStartedAt: true,
+        currentPeriodStart: true,
         currentPeriodEnd: true,
+        cancelAtPeriodEnd: true,
+        cancelledAt: true,
         lifetimeSlotsTotal: true,
         subscriptionId: true,
         planType: true,
@@ -501,14 +574,40 @@ export async function getUserRepoEntitlements(userId: string) {
       ? new Date(oldestActiveSwap.createdAt.getTime() + SWAP_WINDOW_MS).toISOString()
       : null;
 
+  const periodEndDate = user?.currentPeriodEnd ? new Date(user.currentPeriodEnd) : null;
+  const daysRemaining =
+    isMonthlyPlanTier(state.effectiveTier) && periodEndDate && periodEndDate > now
+      ? Math.max(0, Math.ceil((periodEndDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)))
+      : null;
+
+  const expiredSubscriptionEndedAt =
+    state.effectiveTier === 'free' &&
+    isMonthlyPlanTier(state.storedTier) &&
+    !state.monthlyActive &&
+    periodEndDate
+      ? periodEndDate.toISOString()
+      : null;
+
   const entitlement: EntitlementSummary = {
     planTier: state.effectiveTier,
     planName: planMeta.name,
     planType: state.effectiveTier.toUpperCase() as EntitlementSummary['planType'],
+    billingType: planMeta.billingInterval,
+    durationType: planMeta.durationType,
     isPremium: state.isPremium,
     isLifetime: state.isLifetime,
+    founderLifetime: state.isLifetime,
     subscriptionStatus: state.subscriptionStatus,
-    currentPeriodEnd: user?.currentPeriodEnd ? user.currentPeriodEnd.toISOString() : null,
+    subscriptionStartedAt: user?.subscriptionStartedAt
+      ? user.subscriptionStartedAt.toISOString()
+      : null,
+    currentPeriodStart: user?.currentPeriodStart ? user.currentPeriodStart.toISOString() : null,
+    currentPeriodEnd: periodEndDate ? periodEndDate.toISOString() : null,
+    cancelAtPeriodEnd: Boolean(user?.cancelAtPeriodEnd || state.subscriptionStatus === 'canceled'),
+    cancelledAt: user?.cancelledAt ? user.cancelledAt.toISOString() : null,
+    daysRemaining,
+    expiredSubscriptionEndedAt,
+    freeRepoLockedByActivation: state.effectiveTier === 'free' && activeProjects.length >= 1,
     subscriptionId: user?.subscriptionId || null,
     lifetimeSlotsTotal: state.lifetimeSlotsTotal,
     lifetimeSlotsUsed: lifetimeUsed,
@@ -609,8 +708,9 @@ export async function getUserRepoEntitlements(userId: string) {
   };
 }
 
-// Backward-compatible alias
+// Backward-compatible & spec-compliant aliases
 export const getUserRepositoryAccessSnapshot = getUserRepoEntitlements;
+export const getUserEntitlement = getUserRepoEntitlements;
 
 /**
  * Enforces `active_repos_count < allowed_repo_limit` before adding/connecting a repository.
@@ -649,8 +749,11 @@ export async function assertCanConnectRepository(
   if (existingMatch) {
     const slotInfo = projectSlotMap.get(existingMatch.id);
     if (slotInfo && (slotInfo.status === 'frozen' || slotInfo.isLocked)) {
+      if (entitlement.planTier !== 'free' && entitlement.remainingSlots > 0) {
+        return snapshot;
+      }
       throw new RepositoryLimitError(
-        `This repository is currently frozen on your ${entitlement.planName} plan. Upgrade your plan or swap your active free repository to unfreeze it.`,
+        `This repository is locked on your ${entitlement.planName} plan. Upgrade to activate or unfreeze it.`,
         'REPOSITORY_FROZEN',
         entitlement,
         403
@@ -662,9 +765,9 @@ export async function assertCanConnectRepository(
   if (entitlement.activeReposCount >= entitlement.allowedRepoLimit) {
     const nextRecommendation =
       entitlement.planTier === 'free'
-        ? 'Upgrade to Starter (₹90/mo for 3 repos), Pro (₹279/mo for 15 repos), or Lifetime (₹999 one-time for 5 repos).'
+        ? 'Your Free plan includes 1 active repository. Upgrade to Starter (₹90/mo · 3 repos), Pro (₹279/mo · 15 repos), or Founder Lifetime (₹999 one-time · 5 repos).'
         : entitlement.planTier === 'starter_monthly'
-        ? 'Upgrade to Pro Monthly (₹279/mo for 15 repos) or Lifetime Deal (₹999 one-time).'
+        ? 'Upgrade to Pro Monthly (₹279/mo for 15 repos) or Founder Lifetime Deal (₹999 one-time).'
         : entitlement.planTier === 'lifetime_5'
         ? 'Your 5 Lifetime slots are filled. Add Pro Monthly (₹279/mo) for up to 15 active repositories.'
         : `You have reached the ${entitlement.allowedRepoLimit}-repository limit on your plan.`;
@@ -678,6 +781,347 @@ export async function assertCanConnectRepository(
   }
 
   return snapshot;
+}
+
+export interface BatchRepoSelectionInput {
+  owner: string;
+  name: string;
+  githubRepoId: string;
+  fullName: string;
+  url: string;
+  defaultBranch?: string;
+  isPrivate?: boolean;
+  language?: string | null;
+  description?: string | null;
+  stars?: number;
+  isFork?: boolean;
+}
+
+/**
+ * Concurrency-safe batch/single repository slot activation inside a row-locked
+ * PostgreSQL transaction (`SELECT ... FOR UPDATE` on marrownode.users).
+ * Guarantees simultaneous activation requests can NEVER exceed `allowedRepoLimit`.
+ */
+export async function activateSelectedRepositoriesForUser(
+  userId: string,
+  selections: BatchRepoSelectionInput[]
+) {
+  await ensureMarrowNodeSchema();
+  if (!Array.isArray(selections) || selections.length === 0) {
+    throw new PaymentVerificationError('Select at least one repository to activate.', 400, 'EMPTY_SELECTION');
+  }
+
+  // Deduplicate selections by lowercase fullName
+  const dedupedMap = new Map<string, BatchRepoSelectionInput>();
+  for (const item of selections) {
+    const key = `${item.owner.trim().toLowerCase()}/${item.name.trim().toLowerCase()}`;
+    if (!dedupedMap.has(key)) {
+      dedupedMap.set(key, item);
+    }
+  }
+  const uniqueSelections = Array.from(dedupedMap.values());
+
+  // Reconcile expiry/downgrade state before locking
+  await reconcileRepositoryFreezeState(userId);
+
+  const result = await prisma.$transaction(async (tx) => {
+    // Serialize concurrent slot activations for this user via row-level lock
+    await tx.$executeRawUnsafe(
+      'SELECT id FROM marrownode.users WHERE id = $1 FOR UPDATE',
+      userId
+    );
+
+    const [user, existingProjects] = await Promise.all([
+      tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          planTier: true,
+          subscriptionStatus: true,
+          currentPeriodEnd: true,
+          lifetimeSlotsTotal: true,
+          isPremium: true,
+          repositoryLimit: true,
+        },
+      }),
+      tx.project.findMany({
+        where: { ownerId: userId },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        include: { repository: true },
+      }),
+    ]);
+
+    if (!user) {
+      throw new PaymentVerificationError('User not found.', 404, 'USER_NOT_FOUND');
+    }
+
+    const now = new Date();
+    const state = computeEffectivePlanState({
+      rawPlanTier: user.planTier,
+      rawSubStatus: user.subscriptionStatus,
+      currentPeriodEnd: user.currentPeriodEnd,
+      lifetimeSlotsTotal: user.lifetimeSlotsTotal,
+      legacyIsPremium: user.isPremium,
+      now,
+    });
+
+    const currentlyActiveProjects = existingProjects.filter(
+      (p) => (p.repository?.status || 'active') !== 'frozen'
+    );
+
+    const matchedExistingByFull = new Map<string, (typeof existingProjects)[number]>();
+    for (const proj of existingProjects) {
+      if (proj.githubOwner && proj.githubRepositoryName) {
+        matchedExistingByFull.set(
+          `${proj.githubOwner.toLowerCase()}/${proj.githubRepositoryName.toLowerCase()}`,
+          proj
+        );
+      }
+    }
+
+    let newActivationsNeeded = 0;
+    for (const sel of uniqueSelections) {
+      const key = `${sel.owner.trim().toLowerCase()}/${sel.name.trim().toLowerCase()}`;
+      const match = matchedExistingByFull.get(key);
+      if (!match || match.repository?.status === 'frozen') {
+        newActivationsNeeded++;
+      }
+    }
+
+    if (currentlyActiveProjects.length + newActivationsNeeded > state.allowedRepoLimit) {
+      const planMeta = PRICING_PLANS[state.effectiveTier];
+      const errSummary: EntitlementSummary = {
+        planTier: state.effectiveTier,
+        planName: planMeta.name,
+        planType: state.effectiveTier.toUpperCase() as EntitlementSummary['planType'],
+        billingType: planMeta.billingInterval,
+        durationType: planMeta.durationType,
+        isPremium: state.isPremium,
+        isLifetime: state.isLifetime,
+        founderLifetime: state.isLifetime,
+        subscriptionStatus: state.subscriptionStatus,
+        subscriptionStartedAt: null,
+        currentPeriodStart: null,
+        currentPeriodEnd: user.currentPeriodEnd ? user.currentPeriodEnd.toISOString() : null,
+        cancelAtPeriodEnd: false,
+        cancelledAt: null,
+        daysRemaining: null,
+        expiredSubscriptionEndedAt: null,
+        freeRepoLockedByActivation: state.effectiveTier === 'free' && currentlyActiveProjects.length >= 1,
+        subscriptionId: null,
+        lifetimeSlotsTotal: state.lifetimeSlotsTotal,
+        lifetimeSlotsUsed: existingProjects.filter(
+          (p) => p.repository?.accessSource === 'lifetime_slot' && p.repository?.status === 'active'
+        ).length,
+        allowedRepoLimit: state.allowedRepoLimit,
+        repositoryLimit: state.allowedRepoLimit,
+        activeReposCount: currentlyActiveProjects.length,
+        frozenReposCount: existingProjects.filter((p) => p.repository?.status === 'frozen').length,
+        connectedCount: existingProjects.length,
+        unlockedCount: Math.min(currentlyActiveProjects.length, state.allowedRepoLimit),
+        remainingSlots: Math.max(0, state.allowedRepoLimit - currentlyActiveProjects.length),
+        swapsUsedIn30Days: 0,
+        swapsLimit30Days: getEffectiveSwapsLimitForTier(state.effectiveTier, state.monthlyActive),
+        swapsRemaining30Days: getEffectiveSwapsLimitForTier(state.effectiveTier, state.monthlyActive),
+        nextSwapAvailableAt: null,
+        upgradePriceInr: PRICING_PLANS.starter_monthly.priceInr,
+        upgradePricePaise: PRICING_PLANS.starter_monthly.pricePaise,
+        premiumPurchasedAt: null,
+        hasPendingPremiumOrder: false,
+      };
+      throw new RepositoryLimitError(
+        `Repository limit reached (${currentlyActiveProjects.length}/${state.allowedRepoLimit} active on ${planMeta.name}). Cannot activate ${newActivationsNeeded} additional repository slot(s).`,
+        'REPO_LIMIT_REACHED',
+        errSummary,
+        403
+      );
+    }
+
+    let lifetimeActiveCount = existingProjects.filter(
+      (p) => p.repository?.accessSource === 'lifetime_slot' && p.repository?.status === 'active'
+    ).length;
+    let freeActiveCount = existingProjects.filter(
+      (p) => p.repository?.accessSource === 'free_slot' && p.repository?.status === 'active'
+    ).length;
+
+    const activatedProjects: Array<{
+      id: string;
+      name: string;
+      githubOwner: string | null;
+      githubRepositoryName: string | null;
+      defaultBranch: string;
+      visibility: string;
+      analysisStatus: string;
+    }> = [];
+
+    const auditRows: Array<{
+      userId: string;
+      eventType: EntitlementAuditEventType;
+      planTier: string;
+      projectId: string;
+      repoFullName: string;
+      metadataJson: Prisma.InputJsonValue;
+    }> = [];
+
+    // Mark the last activated repository as active workspace focus
+    await tx.project.updateMany({
+      where: { ownerId: userId, isActive: true },
+      data: { isActive: false },
+    });
+
+    for (let i = 0; i < uniqueSelections.length; i++) {
+      const sel = uniqueSelections[i];
+      const key = `${sel.owner.trim().toLowerCase()}/${sel.name.trim().toLowerCase()}`;
+      const isLastFocus = i === uniqueSelections.length - 1;
+      let proj = matchedExistingByFull.get(key) || null;
+      const wasFrozen = proj?.repository?.status === 'frozen';
+
+      if (!proj) {
+        const createdProj = await tx.project.create({
+          data: {
+            ownerId: userId,
+            name: sel.name,
+            description: sel.description ?? null,
+            githubRepositoryId: sel.githubRepoId,
+            githubRepositoryName: sel.name,
+            githubOwner: sel.owner,
+            defaultBranch: sel.defaultBranch || 'main',
+            visibility: sel.isPrivate === false ? 'public' : 'private',
+            primaryLanguage: sel.language ?? null,
+            analysisStatus: 'PENDING',
+            isActive: isLastFocus,
+          },
+          include: { repository: true },
+        });
+        proj = createdProj;
+      } else {
+        proj = await tx.project.update({
+          where: { id: proj.id },
+          data: {
+            isActive: isLastFocus,
+            defaultBranch: sel.defaultBranch || proj.defaultBranch || 'main',
+            visibility: sel.isPrivate === false ? 'public' : 'private',
+            primaryLanguage: sel.language || proj.primaryLanguage,
+            updatedAt: now,
+          },
+          include: { repository: true },
+        });
+      }
+
+      const alreadyActiveInSlot = Boolean(proj.repository && proj.repository.status !== 'frozen');
+      let accessSource: RepoAccessSource =
+        (proj.repository?.accessSource as RepoAccessSource) || 'subscription_slot';
+      let accessType: RepoAccessType =
+        (proj.repository?.accessType as RepoAccessType) || 'standard';
+      let isLifetimeLocked = Boolean(proj.repository?.isLifetimeLocked);
+      let lockedAt: Date | null = proj.repository?.lockedAt || null;
+
+      if (!alreadyActiveInSlot) {
+        if (
+          state.lifetimeSlotsTotal > 0 &&
+          lifetimeActiveCount < state.lifetimeSlotsTotal &&
+          state.effectiveTier === 'lifetime_5'
+        ) {
+          accessSource = 'lifetime_slot';
+          accessType = 'lifetime';
+          isLifetimeLocked = true;
+          lockedAt = lockedAt || now;
+          lifetimeActiveCount++;
+        } else if (freeActiveCount === 0) {
+          accessSource = 'free_slot';
+          accessType = 'standard';
+          isLifetimeLocked = false;
+          lockedAt = null;
+          freeActiveCount++;
+        } else {
+          accessSource = 'subscription_slot';
+          accessType = 'standard';
+          isLifetimeLocked = false;
+          lockedAt = null;
+        }
+      }
+
+      if (!proj.repository) {
+        await tx.repository.create({
+          data: {
+            projectId: proj.id,
+            githubRepoId: sel.githubRepoId,
+            owner: sel.owner,
+            name: sel.name,
+            fullName: sel.fullName,
+            url: sel.url,
+            defaultBranch: sel.defaultBranch || 'main',
+            isPrivate: sel.isPrivate ?? true,
+            language: sel.language ?? null,
+            description: sel.description ?? null,
+            stars: sel.stars ?? 0,
+            isFork: sel.isFork ?? false,
+            status: 'active',
+            accessSource,
+            accessType,
+            isLifetimeLocked,
+            lockedAt,
+          },
+        });
+      } else {
+        await tx.repository.update({
+          where: { id: proj.repository.id },
+          data: {
+            status: 'active',
+            accessSource,
+            accessType,
+            isLifetimeLocked,
+            lockedAt,
+          },
+        });
+      }
+
+      if (!alreadyActiveInSlot) {
+        auditRows.push({
+          userId,
+          eventType: 'REPOSITORY_SLOT_ACTIVATED',
+          planTier: state.effectiveTier,
+          projectId: proj.id,
+          repoFullName: sel.fullName,
+          metadataJson: { accessSource, unfrozen: wasFrozen } as Prisma.InputJsonValue,
+        });
+        if (wasFrozen) {
+          auditRows.push({
+            userId,
+            eventType: 'REPOSITORY_UNLOCKED',
+            planTier: state.effectiveTier,
+            projectId: proj.id,
+            repoFullName: sel.fullName,
+            metadataJson: {} as Prisma.InputJsonValue,
+          });
+        }
+      }
+
+      activatedProjects.push({
+        id: proj.id,
+        name: proj.name,
+        githubOwner: proj.githubOwner,
+        githubRepositoryName: proj.githubRepositoryName,
+        defaultBranch: proj.defaultBranch,
+        visibility: proj.visibility,
+        analysisStatus: proj.analysisStatus,
+      });
+    }
+
+    if (auditRows.length > 0) {
+      await tx.entitlementAuditLog.createMany({ data: auditRows }).catch(() => {});
+    }
+
+    return activatedProjects;
+  }, { maxWait: 10000, timeout: 30000 });
+
+  const snapshot = await getUserRepoEntitlements(userId);
+  return {
+    activatedProjects: result,
+    primaryProject: result[result.length - 1] || null,
+    entitlement: snapshot.entitlement,
+    slots: snapshot.slots,
+  };
 }
 
 /**
@@ -781,7 +1225,7 @@ export async function assignSlotMetadataForNewRepository(userId: string, reposit
 }
 
 /**
- * Enforces Lifetime 24-hour lock & 30-day rolling anti-abuse swap guardrail before deleting/disconnecting a repo.
+ * Enforces Free-tier activation lock, Lifetime 24-hour lock, & 30-day rolling anti-abuse swap guardrail before deleting/disconnecting a repo.
  * Records a RepoSwapEvent atomically upon approval.
  */
 export async function assertAndRecordRepoDisconnect(userId: string, projectId: string) {
@@ -791,6 +1235,29 @@ export async function assertAndRecordRepoDisconnect(userId: string, projectId: s
 
   if (!slotInfo) {
     throw new PaymentVerificationError('Project not found or unauthorized.', 404, 'NOT_FOUND');
+  }
+
+  // Enforce strict Free tier anti-switching after repository sync/activation
+  if (entitlement.planTier === 'free' && slotInfo.status === 'active') {
+    const [projRec, analysisCount] = await Promise.all([
+      prisma.project.findUnique({
+        where: { id: projectId },
+        select: { analysisStatus: true, lastAnalyzedAt: true },
+      }),
+      prisma.analysis.count({ where: { projectId } }),
+    ]);
+    if (
+      analysisCount > 0 ||
+      Boolean(projRec?.lastAnalyzedAt) ||
+      (projRec?.analysisStatus && projRec.analysisStatus !== 'PENDING')
+    ) {
+      throw new RepositoryLimitError(
+        'Your Free plan includes 1 active repository. Once activated and synced, switching repositories requires an upgrade.',
+        'UPGRADE_REQUIRED',
+        entitlement,
+        403
+      );
+    }
   }
 
   // If repo is Lifetime locked AND past the 24-hour grace period, reject permanent disconnect/cycling
@@ -826,15 +1293,27 @@ export async function assertAndRecordRepoDisconnect(userId: string, projectId: s
       action: slotInfo.status === 'active' ? 'disconnect' : 'cleanup_frozen',
     },
   });
+
+  if (slotInfo.status === 'active') {
+    await logEntitlementAuditEvent({
+      userId,
+      eventType: 'REPOSITORY_SLOT_RELEASED',
+      planTier: entitlement.planTier,
+      projectId,
+      repoFullName,
+    });
+  }
 }
 
 /**
- * Allows a downgraded / Free user (who has frozen repositories) to choose which existing repository
- * occupies their 1 active free slot (`frozen` <-> `active`), without deleting any indexed data.
+ * Controlled server-side slot replacement (`frozen` <-> `active`).
+ * Strict Rule: Free users CANNOT switch active repositories once activated (requires Upgrade);
+ * Paid users (Starter / Pro / Founder within grace & swap quota) can activate open slots or swap cleanly.
  */
 export async function swapActiveFreeRepository(userId: string, targetProjectId: string) {
   const snapshot = await getUserRepoEntitlements(userId);
-  const targetSlot = snapshot.projectSlotMap.get(targetProjectId);
+  const { entitlement, projectSlotMap } = snapshot;
+  const targetSlot = projectSlotMap.get(targetProjectId);
 
   if (!targetSlot) {
     throw new PaymentVerificationError('Project not found or unauthorized.', 404, 'NOT_FOUND');
@@ -854,30 +1333,99 @@ export async function swapActiveFreeRepository(userId: string, targetProjectId: 
     return getUserRepoEntitlements(userId);
   }
 
-  // Find current non-lifetime active free_slot repo to freeze in exchange for targetProjectId
-  const currentFreeProj = snapshot.projects.find(
-    (p) =>
-      p.id !== targetProjectId &&
-      p.repository?.status === 'active' &&
-      p.repository?.accessSource === 'free_slot'
-  );
+  // Enforce strict Free plan lock: no silent repository switching on Free tier
+  if (entitlement.planTier === 'free') {
+    throw new RepositoryLimitError(
+      'Your Free plan includes 1 active repository. Upgrade to activate another repository.',
+      'UPGRADE_REQUIRED',
+      entitlement,
+      403
+    );
+  }
 
-  await prisma.$transaction(async (tx) => {
-    if (currentFreeProj?.repository) {
-      await tx.repository.update({
-        where: { id: currentFreeProj.repository.id },
+  // If paid user has an open slot (`remainingSlots > 0`), unfreeze directly without needing swap
+  if (entitlement.remainingSlots > 0) {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('SELECT id FROM marrownode.users WHERE id = $1 FOR UPDATE', userId);
+      const isLtd =
+        entitlement.planTier === 'lifetime_5' &&
+        entitlement.lifetimeSlotsUsed < entitlement.lifetimeSlotsTotal;
+      await tx.repository.updateMany({
+        where: { projectId: targetProjectId },
         data: {
-          status: 'frozen',
-          accessSource: 'subscription_slot',
+          status: 'active',
+          accessSource: isLtd ? 'lifetime_slot' : 'subscription_slot',
+          accessType: isLtd ? 'lifetime' : 'standard',
+          isLifetimeLocked: isLtd,
+          lockedAt: isLtd ? new Date() : null,
         },
       });
-    }
+      await tx.project.updateMany({
+        where: { ownerId: userId, isActive: true },
+        data: { isActive: false },
+      });
+      await tx.project.update({
+        where: { id: targetProjectId },
+        data: { isActive: true },
+      });
+      await logEntitlementAuditEvent({
+        userId,
+        eventType: 'REPOSITORY_SLOT_ACTIVATED',
+        planTier: entitlement.planTier,
+        projectId: targetProjectId,
+        repoFullName: targetSlot.project?.name || targetProjectId,
+        metadata: { unfrozenIntoOpenSlot: true },
+        tx,
+      });
+    }, { maxWait: 10000, timeout: 30000 });
+    return getUserRepoEntitlements(userId);
+  }
+
+  // Otherwise paid user is at slot limit -> enforce rolling 30d swap limit + replace an unlocked active slot
+  if (entitlement.swapsRemaining30Days <= 0) {
+    throw new RepositoryLimitError(
+      `Swap cooldown active: maximum ${entitlement.swapsLimit30Days} repository swaps allowed per rolling 30 days on your plan.`,
+      'SWAP_COOLDOWN_ACTIVE',
+      entitlement,
+      429
+    );
+  }
+
+  const replaceableProj = snapshot.projects.find((p) => {
+    const slot = projectSlotMap.get(p.id);
+    return (
+      p.id !== targetProjectId &&
+      p.repository?.status === 'active' &&
+      !slot?.isPermanentlyLocked
+    );
+  });
+
+  if (!replaceableProj?.repository) {
+    throw new RepositoryLimitError(
+      'All currently active slots are permanently locked Lifetime repositories. Upgrade to Pro Monthly to add more active slots.',
+      'LIFETIME_SLOT_LOCKED',
+      entitlement,
+      403
+    );
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SELECT id FROM marrownode.users WHERE id = $1 FOR UPDATE', userId);
+    await tx.repository.update({
+      where: { id: replaceableProj.repository!.id },
+      data: {
+        status: 'frozen',
+        accessSource: 'subscription_slot',
+        isLifetimeLocked: false,
+        lockedAt: null,
+      },
+    });
 
     await tx.repository.updateMany({
       where: { projectId: targetProjectId },
       data: {
         status: 'active',
-        accessSource: 'free_slot',
+        accessSource: 'subscription_slot',
         accessType: 'standard',
       },
     });
@@ -897,13 +1445,33 @@ export async function swapActiveFreeRepository(userId: string, targetProjectId: 
         userId,
         projectId: targetProjectId,
         repoFullName: targetSlot.project?.name || targetProjectId,
-        action: 'freeze_swap',
+        action: 'swap',
       },
     });
-  });
+
+    await logEntitlementAuditEvent({
+      userId,
+      eventType: 'REPOSITORY_LOCKED',
+      planTier: entitlement.planTier,
+      projectId: replaceableProj.id,
+      repoFullName: replaceableProj.name,
+      tx,
+    });
+    await logEntitlementAuditEvent({
+      userId,
+      eventType: 'REPOSITORY_SLOT_ACTIVATED',
+      planTier: entitlement.planTier,
+      projectId: targetProjectId,
+      repoFullName: targetSlot.project?.name || targetProjectId,
+      metadata: { swappedFromProjectId: replaceableProj.id },
+      tx,
+    });
+  }, { maxWait: 10000, timeout: 30000 });
 
   return getUserRepoEntitlements(userId);
 }
+
+export const replacePaidRepositorySlot = swapActiveFreeRepository;
 
 /**
  * Atomic and idempotent PostgreSQL transaction for finalizing BOTH:
@@ -922,6 +1490,8 @@ export async function finalizeVerifiedPaymentInTx(
     currency: string;
     subscriptionId?: string | null;
     customerId?: string | null;
+    subscriptionStartedAt?: Date | null;
+    currentPeriodStart?: Date | null;
     currentPeriodEnd?: Date | null;
   }
 ) {
@@ -1001,6 +1571,8 @@ export async function finalizeVerifiedPaymentInTx(
         id: true,
         planTier: true,
         subscriptionStatus: true,
+        subscriptionStartedAt: true,
+        currentPeriodStart: true,
         currentPeriodEnd: true,
         lifetimeSlotsTotal: true,
         subscriptionId: true,
@@ -1045,8 +1617,16 @@ export async function finalizeVerifiedPaymentInTx(
           },
           select: { id: true, planTier: true, isPremium: true, repositoryLimit: true },
         });
+        await logEntitlementAuditEvent({
+          userId: existingUser.id,
+          eventType: 'PAYMENT_VERIFIED',
+          planTier: 'lifetime_5',
+          metadata: { orderId: existingOrder.orderId, paymentId: params.paymentId, lifetimeSlots: nextLifetimeTotal },
+          tx,
+        });
       } else if (isMonthlyPlanTier(planTier)) {
         const defaultPeriodEnd = new Date(now.getTime() + 31 * 24 * 60 * 60 * 1000);
+        const nextPeriodStart = params.currentPeriodStart || existingUser.currentPeriodStart || now;
         const nextPeriodEnd = params.currentPeriodEnd || defaultPeriodEnd;
         const planLimit = PRICING_PLANS[planTier].repoLimit;
         const nextLimit = Math.max(planLimit, existingUser.lifetimeSlotsTotal || 0);
@@ -1057,7 +1637,11 @@ export async function finalizeVerifiedPaymentInTx(
             planTier,
             planType: planTier.toUpperCase(),
             subscriptionStatus: 'active',
+            subscriptionStartedAt: params.subscriptionStartedAt || existingUser.subscriptionStartedAt || nextPeriodStart,
+            currentPeriodStart: nextPeriodStart,
             currentPeriodEnd: nextPeriodEnd,
+            cancelAtPeriodEnd: false,
+            cancelledAt: null,
             subscriptionId:
               params.subscriptionId || existingOrder.subscriptionId || existingUser.subscriptionId,
             ...(params.customerId
@@ -1070,6 +1654,29 @@ export async function finalizeVerifiedPaymentInTx(
             premiumPaymentId: params.paymentId,
           },
           select: { id: true, planTier: true, isPremium: true, repositoryLimit: true },
+        });
+        await logEntitlementAuditEvent({
+          userId: existingUser.id,
+          eventType: 'PAYMENT_VERIFIED',
+          planTier,
+          metadata: {
+            orderId: existingOrder.orderId,
+            paymentId: params.paymentId,
+            subscriptionId: params.subscriptionId || existingOrder.subscriptionId || null,
+            currentPeriodStart: nextPeriodStart.toISOString(),
+            currentPeriodEnd: nextPeriodEnd.toISOString(),
+          },
+          tx,
+        });
+        await logEntitlementAuditEvent({
+          userId: existingUser.id,
+          eventType: 'SUBSCRIPTION_ACTIVATED',
+          planTier,
+          metadata: {
+            subscriptionId: params.subscriptionId || existingOrder.subscriptionId || null,
+            currentPeriodEnd: nextPeriodEnd.toISOString(),
+          },
+          tx,
         });
       }
     }
@@ -1266,11 +1873,21 @@ export async function verifyAndFinalizeCheckoutPayment(params: {
   }
 
   let customerId: string | null = null;
+  let subscriptionStartedAt: Date | null = null;
+  let currentPeriodStart: Date | null = null;
   let currentPeriodEnd: Date | null = null;
   if (isSubscriptionFlow && subIdTrimmed) {
     const subFetcher = params.fetchSubscription || fetchSubscriptionFromGateway;
     const subEntity = await subFetcher(subIdTrimmed).catch(() => null);
     customerId = subEntity?.customer_id || null;
+    subscriptionStartedAt = subEntity?.start_at
+      ? new Date(subEntity.start_at * 1000)
+      : subEntity?.current_start
+      ? new Date(subEntity.current_start * 1000)
+      : new Date();
+    currentPeriodStart = subEntity?.current_start
+      ? new Date(subEntity.current_start * 1000)
+      : new Date();
     currentPeriodEnd = subEntity?.current_end
       ? new Date(subEntity.current_end * 1000)
       : new Date(Date.now() + 31 * 24 * 60 * 60 * 1000);
@@ -1285,8 +1902,11 @@ export async function verifyAndFinalizeCheckoutPayment(params: {
       currency: String(gatewayPayment.currency).toUpperCase(),
       subscriptionId: subIdTrimmed || existingOrder.subscriptionId || null,
       customerId,
+      subscriptionStartedAt,
+      currentPeriodStart,
       currentPeriodEnd,
-    })
+    }),
+    { maxWait: 10000, timeout: 30000 }
   );
 
   // Immediately unfreeze / reconcile repository slots on upgrade
@@ -1417,9 +2037,15 @@ export async function processRazorpayWebhook(params: {
         };
       }
 
+      const periodStart = subEntity?.current_start
+        ? new Date(Number(subEntity.current_start) * 1000)
+        : null;
       const periodEnd = subEntity?.current_end
         ? new Date(Number(subEntity.current_end) * 1000)
         : null;
+      const startedAt = subEntity?.start_at
+        ? new Date(Number(subEntity.start_at) * 1000)
+        : periodStart;
 
       if (
         eventType === 'subscription.activated' ||
@@ -1435,6 +2061,12 @@ export async function processRazorpayWebhook(params: {
         const planLimit = PRICING_PLANS[monthlyTier].repoLimit;
         const userRec = await tx.user.findUnique({ where: { id: resolvedUserId } });
         const nextLimit = Math.max(planLimit, userRec?.lifetimeSlotsTotal || 0);
+        const nowTs = new Date();
+        const resolvedPeriodStart = periodStart || nowTs;
+        const resolvedPeriodEnd =
+          periodEnd ||
+          userRec?.currentPeriodEnd ||
+          new Date(nowTs.getTime() + 31 * 24 * 60 * 60 * 1000);
 
         await tx.user.update({
           where: { id: resolvedUserId },
@@ -1442,16 +2074,36 @@ export async function processRazorpayWebhook(params: {
             planTier: monthlyTier,
             planType: monthlyTier.toUpperCase(),
             subscriptionStatus: 'active',
-            ...(periodEnd ? { currentPeriodEnd: periodEnd } : {}),
+            subscriptionStartedAt: userRec?.subscriptionStartedAt || startedAt || resolvedPeriodStart,
+            currentPeriodStart: resolvedPeriodStart,
+            currentPeriodEnd: resolvedPeriodEnd,
+            cancelAtPeriodEnd: false,
+            cancelledAt: null,
             subscriptionId,
             ...(subEntity?.customer_id
               ? { paymentProviderCustomerId: String(subEntity.customer_id) }
               : {}),
             isPremium: true,
             repositoryLimit: nextLimit,
-            premiumPurchasedAt: userRec?.premiumPurchasedAt || new Date(),
+            premiumPurchasedAt: userRec?.premiumPurchasedAt || nowTs,
             ...(paymentId ? { premiumPaymentId: paymentId } : {}),
           },
+        });
+
+        await logEntitlementAuditEvent({
+          userId: resolvedUserId,
+          eventType:
+            eventType === 'subscription.charged' && userRec?.subscriptionId === subscriptionId
+              ? 'SUBSCRIPTION_RENEWED'
+              : 'SUBSCRIPTION_ACTIVATED',
+          planTier: monthlyTier,
+          metadata: {
+            subscriptionId,
+            paymentId: paymentId || null,
+            currentPeriodStart: resolvedPeriodStart.toISOString(),
+            currentPeriodEnd: resolvedPeriodEnd.toISOString(),
+          },
+          tx,
         });
 
         if (linkedOrder) {
@@ -1465,8 +2117,8 @@ export async function processRazorpayWebhook(params: {
                 ? { razorpayPaymentId: paymentId }
                 : {}),
               webhookEventId: eventKey,
-              paidAt: linkedOrder.paidAt || new Date(),
-              verifiedAt: linkedOrder.verifiedAt || new Date(),
+              paidAt: linkedOrder.paidAt || nowTs,
+              verifiedAt: linkedOrder.verifiedAt || nowTs,
             },
           });
         }
@@ -1481,7 +2133,11 @@ export async function processRazorpayWebhook(params: {
         };
       }
 
-      if (eventType === 'subscription.pending' || eventType === 'subscription.halted') {
+      if (
+        eventType === 'subscription.pending' ||
+        eventType === 'subscription.halted' ||
+        eventType === 'subscription.paused'
+      ) {
         await tx.user.update({
           where: { id: resolvedUserId },
           data: {
@@ -1497,17 +2153,55 @@ export async function processRazorpayWebhook(params: {
         };
       }
 
-      if (eventType === 'subscription.cancelled' || eventType === 'subscription.completed') {
+      if (eventType === 'subscription.expired') {
+        const endedAt = subEntity?.ended_at
+          ? new Date(Number(subEntity.ended_at) * 1000)
+          : periodEnd || new Date();
         await tx.user.update({
           where: { id: resolvedUserId },
           data: {
-            subscriptionStatus: 'canceled',
-            ...(subEntity?.ended_at
-              ? { currentPeriodEnd: new Date(Number(subEntity.ended_at) * 1000) }
-              : periodEnd
-              ? { currentPeriodEnd: periodEnd }
-              : {}),
+            subscriptionStatus: 'expired',
+            currentPeriodEnd: endedAt,
+            cancelAtPeriodEnd: false,
           },
+        });
+        await logEntitlementAuditEvent({
+          userId: resolvedUserId,
+          eventType: 'SUBSCRIPTION_EXPIRED',
+          planTier: targetUser?.planTier || linkedOrder?.planId || null,
+          metadata: { subscriptionId, endedAt: endedAt.toISOString() },
+          tx,
+        });
+        return {
+          ok: true,
+          duplicate: false,
+          eventType,
+          subscriptionId,
+          premiumUnlocked: false,
+        };
+      }
+
+      if (eventType === 'subscription.cancelled' || eventType === 'subscription.completed') {
+        const nowTs = new Date();
+        const endedOrPeriodEnd = subEntity?.ended_at
+          ? new Date(Number(subEntity.ended_at) * 1000)
+          : periodEnd || targetUser?.currentPeriodEnd || nowTs;
+        const alreadyEnded = endedOrPeriodEnd <= nowTs || eventType === 'subscription.completed';
+        await tx.user.update({
+          where: { id: resolvedUserId },
+          data: {
+            subscriptionStatus: alreadyEnded ? 'expired' : 'canceled',
+            cancelAtPeriodEnd: !alreadyEnded,
+            cancelledAt: targetUser?.cancelledAt || nowTs,
+            currentPeriodEnd: endedOrPeriodEnd,
+          },
+        });
+        await logEntitlementAuditEvent({
+          userId: resolvedUserId,
+          eventType: alreadyEnded ? 'SUBSCRIPTION_EXPIRED' : 'SUBSCRIPTION_CANCELLED',
+          planTier: targetUser?.planTier || linkedOrder?.planId || null,
+          metadata: { subscriptionId, effectiveEnd: endedOrPeriodEnd.toISOString() },
+          tx,
         });
         return {
           ok: true,
@@ -1619,7 +2313,7 @@ export async function processRazorpayWebhook(params: {
       paymentId: paymentId || null,
       premiumUnlocked: false,
     };
-  });
+  }, { maxWait: 10000, timeout: 30000 });
 
   if (affectedUserId && !result.duplicate) {
     await reconcileRepositoryFreezeState(affectedUserId);
@@ -1684,6 +2378,7 @@ export async function reconcilePendingPaymentsForUser(params: {
       if (order.subscriptionId) {
         const sub = await subFetcher(order.subscriptionId);
         if (sub.status === 'active' || sub.status === 'authenticated') {
+          const periodStart = sub.current_start ? new Date(sub.current_start * 1000) : new Date();
           const periodEnd = sub.current_end ? new Date(sub.current_end * 1000) : null;
           const result = await prisma.$transaction((tx) =>
             finalizeVerifiedPaymentInTx(tx, {
@@ -1691,10 +2386,13 @@ export async function reconcilePendingPaymentsForUser(params: {
               paymentId: `sub_pay_${sub.id}_${Date.now()}`,
               subscriptionId: sub.id,
               customerId: sub.customer_id,
+              subscriptionStartedAt: sub.start_at ? new Date(sub.start_at * 1000) : periodStart,
+              currentPeriodStart: periodStart,
               currentPeriodEnd: periodEnd,
               amountPaise: order.amount,
               currency: order.currency,
-            })
+            }),
+            { maxWait: 10000, timeout: 30000 }
           );
           recoveredOrderId = result.order.orderId;
           recoveredPaymentId = result.order.razorpayPaymentId;
@@ -1719,7 +2417,8 @@ export async function reconcilePendingPaymentsForUser(params: {
             paymentId: captured.id,
             amountPaise: Number(captured.amount),
             currency: String(captured.currency).toUpperCase(),
-          })
+          }),
+          { maxWait: 10000, timeout: 30000 }
         );
         recoveredOrderId = result.order.orderId;
         recoveredPaymentId = captured.id;

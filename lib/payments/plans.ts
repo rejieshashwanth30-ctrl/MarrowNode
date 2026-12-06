@@ -1,8 +1,21 @@
 export type PlanTier = 'free' | 'starter_monthly' | 'pro_monthly' | 'lifetime_5';
-export type SubscriptionStatus = 'active' | 'past_due' | 'canceled' | 'none';
+export type SubscriptionStatus = 'active' | 'past_due' | 'canceled' | 'expired' | 'none';
 export type RepoStatus = 'active' | 'frozen';
 export type RepoAccessSource = 'free_slot' | 'subscription_slot' | 'lifetime_slot';
 export type RepoAccessType = 'standard' | 'lifetime';
+export type EntitlementAuditEventType =
+  | 'PLAN_SELECTED'
+  | 'CHECKOUT_STARTED'
+  | 'PAYMENT_VERIFIED'
+  | 'SUBSCRIPTION_ACTIVATED'
+  | 'SUBSCRIPTION_RENEWED'
+  | 'SUBSCRIPTION_CANCELLED'
+  | 'SUBSCRIPTION_EXPIRED'
+  | 'PLAN_DOWNGRADED'
+  | 'REPOSITORY_SLOT_ACTIVATED'
+  | 'REPOSITORY_SLOT_RELEASED'
+  | 'REPOSITORY_LOCKED'
+  | 'REPOSITORY_UNLOCKED';
 
 export const FREE_REPO_LIMIT = 1;
 export const STARTER_MONTHLY_REPO_LIMIT = 3;
@@ -23,6 +36,9 @@ export interface PricingPlanConfig {
   pricePaise: number;
   currency: 'INR';
   billingType: 'free' | 'recurring_monthly' | 'one_time_lifetime';
+  billingInterval: 'NONE' | 'MONTHLY' | 'ONE_TIME';
+  durationType: 'UNLIMITED' | 'CURRENT_BILLING_PERIOD' | 'LIFETIME';
+  maxActiveRepositories: number;
   repoLimit: number;
   isLifetime: boolean;
   badge?: string;
@@ -39,6 +55,9 @@ export const PRICING_PLANS: Record<PlanTier, PricingPlanConfig> = {
     pricePaise: 0,
     currency: 'INR',
     billingType: 'free',
+    billingInterval: 'NONE',
+    durationType: 'UNLIMITED',
+    maxActiveRepositories: FREE_REPO_LIMIT,
     repoLimit: FREE_REPO_LIMIT,
     isLifetime: false,
     tagline: 'Ongoing free access for 1 repository.',
@@ -56,9 +75,12 @@ export const PRICING_PLANS: Record<PlanTier, PricingPlanConfig> = {
     pricePaise: 9000,
     currency: 'INR',
     billingType: 'recurring_monthly',
+    billingInterval: 'MONTHLY',
+    durationType: 'CURRENT_BILLING_PERIOD',
+    maxActiveRepositories: STARTER_MONTHLY_REPO_LIMIT,
     repoLimit: STARTER_MONTHLY_REPO_LIMIT,
     isLifetime: false,
-    tagline: '1 free repo + 2 extra active repositories.',
+    tagline: 'Up to 3 active repositories · Choose the repos you want.',
     features: [
       'Up to 3 active repositories',
       'Auto-sync on push',
@@ -74,6 +96,9 @@ export const PRICING_PLANS: Record<PlanTier, PricingPlanConfig> = {
     pricePaise: 27900,
     currency: 'INR',
     billingType: 'recurring_monthly',
+    billingInterval: 'MONTHLY',
+    durationType: 'CURRENT_BILLING_PERIOD',
+    maxActiveRepositories: PRO_MONTHLY_REPO_LIMIT,
     repoLimit: PRO_MONTHLY_REPO_LIMIT,
     isLifetime: false,
     badge: 'Most Popular',
@@ -93,10 +118,13 @@ export const PRICING_PLANS: Record<PlanTier, PricingPlanConfig> = {
     pricePaise: 99900,
     currency: 'INR',
     billingType: 'one_time_lifetime',
+    billingInterval: 'ONE_TIME',
+    durationType: 'LIFETIME',
+    maxActiveRepositories: LIFETIME_5_REPO_LIMIT,
     repoLimit: LIFETIME_5_REPO_LIMIT,
     isLifetime: true,
     badge: 'Limited Founder Deal',
-    tagline: 'Up to 5 repositories with lifetime access.',
+    tagline: 'Up to 5 selected repositories forever.',
     features: [
       'Up to 5 selected repositories forever',
       'One-time ₹999 payment · No recurring fees',
@@ -125,7 +153,8 @@ export function normalizeSubscriptionStatus(raw?: string | null): SubscriptionSt
   const val = (raw || '').trim().toLowerCase();
   if (val === 'active' || val === 'authenticated') return 'active';
   if (val === 'past_due' || val === 'pending' || val === 'halted') return 'past_due';
-  if (val === 'canceled' || val === 'cancelled' || val === 'completed' || val === 'expired') {
+  if (val === 'expired') return 'expired';
+  if (val === 'canceled' || val === 'cancelled' || val === 'completed') {
     return 'canceled';
   }
   return 'none';
@@ -143,13 +172,10 @@ export function isMonthlyAccessStillValid(params: {
 }): boolean {
   if (!isMonthlyPlanTier(params.planTier)) return false;
   const now = params.now || new Date();
-  if (params.subscriptionStatus === 'active') {
-    if (!params.currentPeriodEnd) return true;
-    return new Date(params.currentPeriodEnd) > now;
-  }
-  if (params.subscriptionStatus === 'canceled') {
-    // Retain access within the current paid billing period when canceled
-    return Boolean(params.currentPeriodEnd && new Date(params.currentPeriodEnd) > now);
-  }
-  return false;
+  if (!params.currentPeriodEnd) return false;
+  const end = new Date(params.currentPeriodEnd);
+  if (Number.isNaN(end.getTime()) || end <= now) return false;
+
+  // Both 'active' and 'canceled' (cancelled at period end) remain valid until currentPeriodEnd
+  return params.subscriptionStatus === 'active' || params.subscriptionStatus === 'canceled';
 }

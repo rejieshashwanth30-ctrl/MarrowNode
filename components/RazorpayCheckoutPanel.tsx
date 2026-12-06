@@ -115,6 +115,7 @@ interface RazorpayCheckoutPanelProps {
     entitlement: EntitlementSummary,
     slots?: RepositorySlotInfo[] | null
   ) => void;
+  onSelectRepositoriesAfterPayment?: () => void;
 }
 
 const MIN_AMOUNT_PAISE = 100;
@@ -167,6 +168,7 @@ export function RazorpayCheckoutPanel({
   compact = false,
   initialEntitlement = null,
   onEntitlementUpdated,
+  onSelectRepositoriesAfterPayment,
 }: RazorpayCheckoutPanelProps) {
   const [entitlement, setEntitlement] = useState<EntitlementSummary | null>(initialEntitlement);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
@@ -595,14 +597,43 @@ export function RazorpayCheckoutPanel({
                 )}
               </div>
               <p className="text-[11px] sm:text-xs text-text-muted">
-                {subStatus === 'active' && entitlement?.currentPeriodEnd ? (
-                  <>Active subscription · Renews {new Date(entitlement.currentPeriodEnd).toLocaleDateString()}</>
-                ) : subStatus === 'canceled' && entitlement?.currentPeriodEnd ? (
-                  <>Canceled · Active through {new Date(entitlement.currentPeriodEnd).toLocaleDateString()}</>
+                {subStatus === 'canceled' && entitlement?.currentPeriodEnd ? (
+                  <>
+                    Your subscription is cancelled. Paid access remains active until{' '}
+                    {new Date(entitlement.currentPeriodEnd).toLocaleDateString()}
+                    {typeof entitlement.daysRemaining === 'number'
+                      ? ` (${entitlement.daysRemaining} ${
+                          entitlement.daysRemaining === 1 ? 'day' : 'days'
+                        } remaining)`
+                      : ''}
+                    .
+                  </>
+                ) : subStatus === 'active' && entitlement?.currentPeriodEnd ? (
+                  <>
+                    {entitlement.currentPeriodStart
+                      ? `${new Date(entitlement.currentPeriodStart).toLocaleDateString()} → `
+                      : ''}
+                    Active until {new Date(entitlement.currentPeriodEnd).toLocaleDateString()} · Next renewal:{' '}
+                    {new Date(entitlement.currentPeriodEnd).toLocaleDateString()}
+                    {typeof entitlement.daysRemaining === 'number'
+                      ? ` (${entitlement.daysRemaining} ${
+                          entitlement.daysRemaining === 1 ? 'day' : 'days'
+                        } remaining)`
+                      : ''}
+                  </>
                 ) : isLifetimeOwner ? (
-                  <>Lifetime Deal active ({entitlement?.lifetimeSlotsTotal} permanent slots · No recurring fees)</>
+                  <>
+                    Founder Lifetime · ₹999 one-time · Lifetime access ·{' '}
+                    {entitlement?.lifetimeSlotsTotal ?? 5} repository slots (No monthly expiry)
+                  </>
+                ) : entitlement?.expiredSubscriptionEndedAt ? (
+                  <>
+                    Your subscription ended on{' '}
+                    {new Date(entitlement.expiredSubscriptionEndedAt).toLocaleDateString()}. Your
+                    account has returned to the Free plan (1 active repository · No expiry).
+                  </>
                 ) : (
-                  <>Upgrade to Starter (3 repos), Pro (15 repos), or Lifetime (5 permanent repos).</>
+                  <>Plan: Free · 1 active repository · No expiry · Upgrade anytime to unlock more slots.</>
                 )}
               </p>
             </div>
@@ -863,12 +894,38 @@ export function RazorpayCheckoutPanel({
               <div className="flex items-center gap-2 text-sm font-semibold text-forest dark:text-[#86EFAC]">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>
-                  Payment Verified — {verifiedPayment.planLabel} Active ({verifiedPayment.unlockedLimit} Repositories Unlocked)
+                  Payment Verified — {verifiedPayment.planLabel} Active ({verifiedPayment.unlockedLimit} Repository Slots Available)
                 </span>
               </div>
               <Badge variant="success" size="xs">
                 Server Verified
               </Badge>
+            </div>
+            <p className="text-xs text-text-secondary dark:text-[#C8DACD]">
+              Your entitlement is active. Repositories are not auto-selected — choose up to{' '}
+              <strong>{verifiedPayment.unlockedLimit}</strong>{' '}
+              {verifiedPayment.unlockedLimit === 1 ? 'repository' : 'repositories'} you want to activate and analyze.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {onSelectRepositoriesAfterPayment ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={onSelectRepositoriesAfterPayment}
+                  className="text-xs gap-1.5"
+                >
+                  <span>Choose Your Repositories</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Button>
+              ) : (
+                <Link href="/dashboard?openRepoSelector=true">
+                  <Button type="button" variant="primary" size="sm" className="text-xs gap-1.5">
+                    <span>Choose Your Repositories</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Button>
+                </Link>
+              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
               <div className="p-2.5 rounded-lg bg-surface/70 dark:bg-[#101A14] border border-forest/20">

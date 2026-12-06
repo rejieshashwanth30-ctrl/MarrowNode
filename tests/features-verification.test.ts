@@ -79,7 +79,10 @@ import {
 import { validateProjectPath, sanitizeMcpOutput } from '../lib/mcp/security';
 import { deriveMcpConnectionStatus } from '../lib/mcp/status';
 import manifest from '../app/manifest';
-import { invalidateProjectContextCache } from '../lib/services/project-context';
+import {
+  invalidateProjectContextCache,
+  verifyProjectFreshness,
+} from '../lib/services/project-context';
 import { NextRequest } from 'next/server';
 import {
   MIN_RAZORPAY_AMOUNT_PAISE,
@@ -105,6 +108,7 @@ import {
 import {
   RepositoryLimitError,
   PaymentVerificationError,
+  activateSelectedRepositoriesForUser,
   assertCanConnectRepository,
   assertProjectUnlocked,
   assignSlotMetadataForNewRepository,
@@ -3364,12 +3368,16 @@ test('4-Tier Entitlement System: Free (1), Starter (3), Pro (15), Lifetime (5 + 
         err?.message === 'Repository frozen — upgrade plan to resume MCP access'
     );
 
-    // Swap active free repo (choose r2 to stay active instead of r1)
-    const afterSwap = await swapActiveFreeRepository(userId, r2.proj.id);
-    assert.equal(afterSwap.projectSlotMap.get(r2.proj.id)?.status, 'active');
-    assert.equal(afterSwap.projectSlotMap.get(r1.proj.id)?.status, 'frozen');
+    // Free/downgraded tier CANNOT freely switch active repos (must upgrade)
+    await assert.rejects(
+      () => swapActiveFreeRepository(userId, r2.proj.id),
+      (err: any) =>
+        err instanceof RepositoryLimitError &&
+        err.statusCode === 403 &&
+        err.code === 'UPGRADE_REQUIRED'
+    );
 
-    // 4. Pro Monthly (₹279/mo) webhook reactivation unlocks 15 repos & unfreezes r1 and r3 immediately!
+    // 4. Pro Monthly (₹279/mo) webhook upgrades limit to 15 WITHOUT auto-unfreezing frozen repos!
     const proSubId = `sub_pro_${suffix}`;
     const proEvt = `evt_pro_${suffix}`;
     webhookEventKeysToDelete.push(proEvt);
@@ -3381,6 +3389,7 @@ test('4-Tier Entitlement System: Free (1), Starter (3), Pro (15), Lifetime (5 + 
             id: proSubId,
             status: 'active',
             customer_id: `cust_pro_${suffix}`,
+            current_start: Math.floor(Date.now() / 1000),
             current_end: Math.floor((Date.now() + 30 * 86400 * 1000) / 1000),
             notes: { userId, planTier: 'pro_monthly' },
           },
@@ -3412,10 +3421,35 @@ test('4-Tier Entitlement System: Free (1), Starter (3), Pro (15), Lifetime (5 + 
     });
     assert.equal(proDup.duplicate, true);
 
-    const proSnap = await getUserRepoEntitlements(userId);
-    assert.equal(proSnap.entitlement.planTier, 'pro_monthly');
-    assert.equal(proSnap.entitlement.allowedRepoLimit, 15);
-    assert.equal(proSnap.entitlement.frozenReposCount, 0, 'All frozen repos must unfreeze upon Pro upgrade');
+    // After upgrade, frozen repos remain frozen until the customer explicitly selects them
+    const proSnapBeforeSelection = await getUserRepoEntitlements(userId);
+    assert.equal(proSnapBeforeSelection.entitlement.planTier, 'pro_monthly');
+    assert.equal(proSnapBeforeSelection.entitlement.allowedRepoLimit, 15);
+    assert.equal(
+      proSnapBeforeSelection.entitlement.frozenReposCount,
+      2,
+      'Upgrade must NOT auto-activate previously frozen repos without explicit selection'
+    );
+
+    // Explicitly select & activate frozen r2 and r3 into Pro slots
+    const proActivated = await activateSelectedRepositoriesForUser(userId, [
+      {
+        owner: 'acme',
+        name: 'app-2',
+        githubRepoId: `gh-app-2-${suffix}`,
+        fullName: 'acme/app-2',
+        url: 'https://github.com/acme/app-2',
+      },
+      {
+        owner: 'acme',
+        name: 'app-3',
+        githubRepoId: `gh-app-3-${suffix}`,
+        fullName: 'acme/app-3',
+        url: 'https://github.com/acme/app-3',
+      },
+    ]);
+    assert.equal(proActivated.entitlement.frozenReposCount, 0);
+    assert.equal(proActivated.entitlement.activeReposCount, 3);
 
     // 5. Founder Lifetime Deal (₹999 one-time): unlocks 5 lifetime slots & locks repos permanently after 24h grace period
     const ltdOrderId = `order_ltd_${suffix}`;
@@ -3521,11 +3555,264 @@ test('4-Tier Entitlement System: Free (1), Starter (3), Pro (15), Lifetime (5 + 
         err.code === 'SWAP_COOLDOWN_ACTIVE'
     );
   } finally {
+    await prisma.entitlementAuditLog.deleteMany({ where: { userId } }).catch(() => {});
     await prisma.repoSwapEvent.deleteMany({ where: { userId } }).catch(() => {});
     await prisma.paymentWebhookEvent.deleteMany({ where: { eventKey: { in: webhookEventKeysToDelete } } }).catch(() => {});
     await prisma.paymentOrder.deleteMany({ where: { orderId: { in: orderIdsToDelete } } }).catch(() => {});
     await prisma.project.deleteMany({ where: { ownerId: { in: [userId, otherUserId] } } }).catch(() => {});
     await prisma.user.deleteMany({ where: { id: { in: [userId, otherUserId] } } }).catch(() => {});
+  }
+});
+
+test('Production Slot Entitlements: Synced Free Non-Switch, Concurrent Race Lock, Cancellation Period, Renewal, Freshness Guard & Audit', async () => {
+  await ensureMarrowNodeSchema();
+  const suffix = crypto.randomBytes(4).toString('hex');
+  const freeUserId = `slot_free_${suffix}`;
+  const paidUserId = `slot_paid_${suffix}`;
+  const webhookSecret = `whsec_slot_${suffix}`;
+  const webhookKeys: string[] = [];
+
+  try {
+    await prisma.user.createMany({
+      data: [
+        {
+          id: freeUserId,
+          supabaseUserId: `sb_slot_free_${suffix}`,
+          email: `slot_free_${suffix}@test.local`,
+          displayName: 'Free Lock User',
+        },
+        {
+          id: paidUserId,
+          supabaseUserId: `sb_slot_paid_${suffix}`,
+          email: `slot_paid_${suffix}@test.local`,
+          displayName: 'Paid Slot User',
+        },
+      ],
+    });
+
+    // 1. Free user selects 1 repository & runs analysis -> cannot delete/switch afterward
+    const freeAct = await activateSelectedRepositoriesForUser(freeUserId, [
+      {
+        owner: 'acme',
+        name: 'free-repo-1',
+        githubRepoId: `gh-f1-${suffix}`,
+        fullName: 'acme/free-repo-1',
+        url: 'https://github.com/acme/free-repo-1',
+      },
+    ]);
+    assert.equal(freeAct.entitlement.activeReposCount, 1);
+    const freeProjId = freeAct.primaryProject!.id;
+
+    await prisma.project.update({
+      where: { id: freeProjId },
+      data: { analysisStatus: 'COMPLETED', lastAnalyzedAt: new Date() },
+    });
+
+    await assert.rejects(
+      () => assertAndRecordRepoDisconnect(freeUserId, freeProjId),
+      (err: any) =>
+        err instanceof RepositoryLimitError &&
+        err.statusCode === 403 &&
+        err.code === 'UPGRADE_REQUIRED'
+    );
+
+    // 2. Paid Starter activation (does NOT auto-create/unlock repos)
+    const subId = `sub_slot_${suffix}`;
+    const actEvt = `evt_act_${suffix}`;
+    webhookKeys.push(actEvt);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const endSec = nowSec + 30 * 86400;
+    const actPayload = JSON.stringify({
+      event: 'subscription.activated',
+      payload: {
+        subscription: {
+          entity: {
+            id: subId,
+            status: 'active',
+            customer_id: `cust_slot_${suffix}`,
+            start_at: nowSec,
+            current_start: nowSec,
+            current_end: endSec,
+            notes: { userId: paidUserId, planTier: 'starter_monthly' },
+          },
+        },
+        payment: {
+          entity: {
+            id: `pay_act_${suffix}`,
+            amount: 9000,
+            currency: 'INR',
+            subscription_id: subId,
+          },
+        },
+      },
+    });
+    const actSig = crypto.createHmac('sha256', webhookSecret).update(actPayload).digest('hex');
+    await processRazorpayWebhook({
+      rawBody: actPayload,
+      signatureHeader: actSig,
+      eventIdHeader: actEvt,
+      webhookSecret,
+    });
+
+    const afterActivate = await getUserRepoEntitlements(paidUserId);
+    assert.equal(afterActivate.entitlement.planTier, 'starter_monthly');
+    assert.equal(afterActivate.entitlement.activeReposCount, 0, 'Must NOT auto-unlock any repo');
+    assert.equal(afterActivate.entitlement.remainingSlots, 3);
+    assert.ok(afterActivate.entitlement.currentPeriodStart);
+    assert.ok(afterActivate.entitlement.currentPeriodEnd);
+
+    // Activate 2 repos cleanly (leaving 1 slot open)
+    await activateSelectedRepositoriesForUser(paidUserId, [
+      {
+        owner: 'acme',
+        name: 'starter-1',
+        githubRepoId: `gh-s1-${suffix}`,
+        fullName: 'acme/starter-1',
+        url: 'https://github.com/acme/starter-1',
+      },
+      {
+        owner: 'acme',
+        name: 'starter-2',
+        githubRepoId: `gh-s2-${suffix}`,
+        fullName: 'acme/starter-2',
+        url: 'https://github.com/acme/starter-2',
+      },
+    ]);
+
+    // 3. Concurrency Race Test: two simultaneous activations for slot #3 -> strictly 1 succeeds, 1 fails 403!
+    const raceResults = await Promise.allSettled([
+      activateSelectedRepositoriesForUser(paidUserId, [
+        {
+          owner: 'acme',
+          name: 'race-a',
+          githubRepoId: `gh-ra-${suffix}`,
+          fullName: 'acme/race-a',
+          url: 'https://github.com/acme/race-a',
+        },
+      ]),
+      activateSelectedRepositoriesForUser(paidUserId, [
+        {
+          owner: 'acme',
+          name: 'race-b',
+          githubRepoId: `gh-rb-${suffix}`,
+          fullName: 'acme/race-b',
+          url: 'https://github.com/acme/race-b',
+        },
+      ]),
+    ]);
+    const fulfilled = raceResults.filter((r) => r.status === 'fulfilled');
+    const rejected = raceResults.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+    assert.equal(fulfilled.length, 1, 'Exactly one concurrent activation should succeed');
+    assert.equal(rejected.length, 1, 'Second concurrent activation must be blocked cleanly');
+    assert.equal((rejected[0].reason as any)?.code, 'REPO_LIMIT_REACHED');
+
+    const postRaceSnap = await getUserRepoEntitlements(paidUserId);
+    assert.equal(postRaceSnap.entitlement.activeReposCount, 3, 'Never exceed 3 active slots');
+
+    // 4. Cancellation within active paid period retains access until currentPeriodEnd
+    const cancelEvt = `evt_cancel_${suffix}`;
+    webhookKeys.push(cancelEvt);
+    const cancelPayload = JSON.stringify({
+      event: 'subscription.cancelled',
+      payload: {
+        subscription: {
+          entity: {
+            id: subId,
+            status: 'cancelled',
+            current_end: endSec,
+          },
+        },
+      },
+    });
+    const cancelSig = crypto.createHmac('sha256', webhookSecret).update(cancelPayload).digest('hex');
+    await processRazorpayWebhook({
+      rawBody: cancelPayload,
+      signatureHeader: cancelSig,
+      eventIdHeader: cancelEvt,
+      webhookSecret,
+    });
+    const canceledActiveSnap = await getUserRepoEntitlements(paidUserId);
+    assert.equal(canceledActiveSnap.entitlement.subscriptionStatus, 'canceled');
+    assert.equal(canceledActiveSnap.entitlement.cancelAtPeriodEnd, true);
+    assert.equal(canceledActiveSnap.entitlement.allowedRepoLimit, 3);
+    assert.ok((canceledActiveSnap.entitlement.daysRemaining ?? 0) >= 29);
+
+    // 5. Renewal extends billing period & preserves all 3 selected repos
+    const renewEvt = `evt_renew_${suffix}`;
+    webhookKeys.push(renewEvt);
+    const nextEndSec = endSec + 30 * 86400;
+    const renewPayload = JSON.stringify({
+      event: 'subscription.charged',
+      payload: {
+        subscription: {
+          entity: {
+            id: subId,
+            status: 'active',
+            current_start: endSec,
+            current_end: nextEndSec,
+            notes: { userId: paidUserId, planTier: 'starter_monthly' },
+          },
+        },
+        payment: {
+          entity: {
+            id: `pay_renew_${suffix}`,
+            amount: 9000,
+            currency: 'INR',
+            subscription_id: subId,
+          },
+        },
+      },
+    });
+    const renewSig = crypto.createHmac('sha256', webhookSecret).update(renewPayload).digest('hex');
+    await processRazorpayWebhook({
+      rawBody: renewPayload,
+      signatureHeader: renewSig,
+      eventIdHeader: renewEvt,
+      webhookSecret,
+    });
+    const renewedSnap = await getUserRepoEntitlements(paidUserId);
+    assert.equal(renewedSnap.entitlement.subscriptionStatus, 'active');
+    assert.equal(renewedSnap.entitlement.cancelAtPeriodEnd, false);
+    assert.equal(renewedSnap.entitlement.activeReposCount, 3);
+
+    // 6. Expiry without cron (`currentPeriodEnd <= now`) immediately downgrades & blocks /freshness
+    await prisma.user.update({
+      where: { id: paidUserId },
+      data: {
+        subscriptionStatus: 'active',
+        currentPeriodEnd: new Date(Date.now() - 60 * 1000),
+      },
+    });
+    const expiredSnap = await getUserRepoEntitlements(paidUserId);
+    assert.equal(expiredSnap.entitlement.planTier, 'free');
+    assert.equal(expiredSnap.entitlement.activeReposCount, 1);
+    assert.equal(expiredSnap.entitlement.frozenReposCount, 2);
+
+    const frozenProj = expiredSnap.projects.find((p) => p.repository?.status === 'frozen')!;
+    await assert.rejects(
+      () => verifyProjectFreshness({ projectId: frozenProj.id, profileId: paidUserId }),
+      (err: any) => err instanceof RepositoryLimitError && err.statusCode === 403
+    );
+
+    // 7. Audit trail records key lifecycle events without secrets
+    const auditEvents = await prisma.entitlementAuditLog.findMany({
+      where: { userId: paidUserId },
+      select: { eventType: true },
+    });
+    const types = new Set(auditEvents.map((e) => e.eventType));
+    assert.ok(types.has('SUBSCRIPTION_ACTIVATED'));
+    assert.ok(types.has('SUBSCRIPTION_CANCELLED'));
+    assert.ok(types.has('SUBSCRIPTION_EXPIRED'));
+    assert.ok(types.has('PLAN_DOWNGRADED'));
+    assert.ok(types.has('REPOSITORY_SLOT_ACTIVATED'));
+    assert.ok(types.has('REPOSITORY_LOCKED'));
+  } finally {
+    await prisma.entitlementAuditLog.deleteMany({ where: { userId: { in: [freeUserId, paidUserId] } } }).catch(() => {});
+    await prisma.repoSwapEvent.deleteMany({ where: { userId: { in: [freeUserId, paidUserId] } } }).catch(() => {});
+    await prisma.paymentWebhookEvent.deleteMany({ where: { eventKey: { in: webhookKeys } } }).catch(() => {});
+    await prisma.paymentOrder.deleteMany({ where: { userId: { in: [freeUserId, paidUserId] } } }).catch(() => {});
+    await prisma.project.deleteMany({ where: { ownerId: { in: [freeUserId, paidUserId] } } }).catch(() => {});
+    await prisma.user.deleteMany({ where: { id: { in: [freeUserId, paidUserId] } } }).catch(() => {});
   }
 });
 

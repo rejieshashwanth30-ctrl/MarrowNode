@@ -37,8 +37,12 @@ model User {
   displayName                String?
   avatarUrl                  String?
   planTier                   String            @default("free") // free | starter_monthly | pro_monthly | lifetime_5
-  subscriptionStatus         String            @default("none") // active | past_due | canceled | none
+  subscriptionStatus         String            @default("none") // active | past_due | canceled | expired | none
+  subscriptionStartedAt      DateTime?
+  currentPeriodStart         DateTime?
   currentPeriodEnd           DateTime?
+  cancelAtPeriodEnd          Boolean           @default(false)
+  cancelledAt                DateTime?
   lifetimeSlotsTotal         Int               @default(0)
   paymentProviderCustomerId  String?
   subscriptionId             String?
@@ -54,8 +58,9 @@ model User {
   githubConnection GitHubConnection?
   projects         Project[]
   mcpTokens        McpToken[]
-  paymentOrders    PaymentOrder[]
-  repoSwapEvents   RepoSwapEvent[]
+  paymentOrders       PaymentOrder[]
+  repoSwapEvents      RepoSwapEvent[]
+  entitlementAuditLogs EntitlementAuditLog[]
 
   @@map("users")
   @@schema("marrownode")
@@ -455,5 +460,26 @@ model RepoSwapEvent {
 
   @@index([userId, createdAt])
   @@map("repo_swap_events")
+  @@schema("marrownode")
+}
+
+// -------------------------------------------------------------
+// ENTITLEMENT & SUBSCRIPTION AUDIT LOG
+// Records plan changes, webhook lifecycle, and repo slot mutations (no secrets)
+// -------------------------------------------------------------
+model EntitlementAuditLog {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventType    String   // PLAN_SELECTED | CHECKOUT_STARTED | PAYMENT_VERIFIED | SUBSCRIPTION_ACTIVATED | SUBSCRIPTION_RENEWED | SUBSCRIPTION_CANCELLED | SUBSCRIPTION_EXPIRED | PLAN_DOWNGRADED | REPOSITORY_SLOT_ACTIVATED | REPOSITORY_SLOT_RELEASED | REPOSITORY_LOCKED | REPOSITORY_UNLOCKED
+  planTier     String?
+  projectId    String?
+  repoFullName String?
+  metadataJson Json?
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([eventType, createdAt])
+  @@map("entitlement_audit_logs")
   @@schema("marrownode")
 }

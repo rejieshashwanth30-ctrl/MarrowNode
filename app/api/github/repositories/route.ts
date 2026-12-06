@@ -129,8 +129,12 @@ export async function GET(request: NextRequest) {
     const repositories = filtered.map((r) => {
       const existingSlot = connectedMap.get(r.full_name.toLowerCase()) || null;
       const alreadyConnected = Boolean(existingSlot);
+      const canActivateExistingFrozen =
+        Boolean(existingSlot?.isLocked) &&
+        accessSnapshot.entitlement.planTier !== 'free' &&
+        accessSnapshot.entitlement.remainingSlots > 0;
       const isLockedForConnect = existingSlot
-        ? existingSlot.isLocked
+        ? existingSlot.isLocked && !canActivateExistingFrozen
         : accessSnapshot.entitlement.remainingSlots <= 0;
 
       return {

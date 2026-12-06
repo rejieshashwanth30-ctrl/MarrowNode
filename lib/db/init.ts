@@ -106,8 +106,10 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
           ON t6.table_schema = c.table_schema AND t6.table_name = 'payment_webhook_events'
         INNER JOIN information_schema.tables t7
           ON t7.table_schema = c.table_schema AND t7.table_name = 'repo_swap_events'
+        INNER JOIN information_schema.tables t8
+          ON t8.table_schema = c.table_schema AND t8.table_name = 'entitlement_audit_logs'
         INNER JOIN information_schema.columns c2
-          ON c2.table_schema = c.table_schema AND c2.table_name = 'users' AND c2.column_name = 'planTier'
+          ON c2.table_schema = c.table_schema AND c2.table_name = 'users' AND c2.column_name = 'currentPeriodStart'
         INNER JOIN information_schema.columns c3
           ON c3.table_schema = c.table_schema AND c3.table_name = 'repositories' AND c3.column_name = 'accessSource'
         INNER JOIN information_schema.columns c4
@@ -531,7 +533,11 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
         -- 4-Tier Plan, Subscription, Lifetime & Freeze Schema Extensions
         ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "planTier" TEXT NOT NULL DEFAULT 'free';
         ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "subscriptionStatus" TEXT NOT NULL DEFAULT 'none';
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "subscriptionStartedAt" TIMESTAMP(3);
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "currentPeriodStart" TIMESTAMP(3);
         ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "currentPeriodEnd" TIMESTAMP(3);
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "cancelAtPeriodEnd" BOOLEAN NOT NULL DEFAULT false;
+        ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "cancelledAt" TIMESTAMP(3);
         ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "lifetimeSlotsTotal" INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "paymentProviderCustomerId" TEXT;
         ALTER TABLE "marrownode"."users" ADD COLUMN IF NOT EXISTS "subscriptionId" TEXT;
@@ -560,6 +566,23 @@ export async function ensureMarrowNodeSchema(): Promise<boolean> {
         );
         CREATE INDEX IF NOT EXISTS "repo_swap_events_userId_createdAt_idx"
           ON "marrownode"."repo_swap_events"("userId", "createdAt");
+
+        CREATE TABLE IF NOT EXISTS "marrownode"."entitlement_audit_logs" (
+          "id" TEXT NOT NULL,
+          "userId" TEXT NOT NULL,
+          "eventType" TEXT NOT NULL,
+          "planTier" TEXT,
+          "projectId" TEXT,
+          "repoFullName" TEXT,
+          "metadataJson" JSONB,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "entitlement_audit_logs_pkey" PRIMARY KEY ("id"),
+          CONSTRAINT "entitlement_audit_logs_userId_fkey" FOREIGN KEY ("userId") REFERENCES "marrownode"."users"("id") ON DELETE CASCADE ON UPDATE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS "entitlement_audit_logs_userId_createdAt_idx"
+          ON "marrownode"."entitlement_audit_logs"("userId", "createdAt");
+        CREATE INDEX IF NOT EXISTS "entitlement_audit_logs_eventType_createdAt_idx"
+          ON "marrownode"."entitlement_audit_logs"("eventType", "createdAt");
 
         -- Backfill existing legacy premium users cleanly to lifetime_5 if already granted
         UPDATE "marrownode"."users"

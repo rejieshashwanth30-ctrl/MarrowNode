@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { getOrCreateCurrentProfile, AuthError } from '@/lib/auth';
 import { getActiveUserProject } from '@/lib/services/projects';
+import { assertProjectUnlocked } from '@/lib/payments/entitlements';
 import { telemetry } from '@/lib/observability/timing';
 import {
   getCurrentRepositoryHead,
@@ -278,6 +279,8 @@ export async function getProjectWorkstationContext(
   if (!project) {
     throw new AuthError('Project not found or access denied', 404);
   }
+
+  await assertProjectUnlocked(profile.id, projectId);
 
   // Prefer the latest COMPLETED or PARTIALLY_COMPLETED snapshot so in-progress/failed reruns never blind the workspace
   const rawLatestAnalysis = project.analyses[0] || null;
@@ -862,6 +865,8 @@ export async function verifyProjectFreshness(params: {
   if (!project) {
     throw new AuthError('Project not found or access denied', 404);
   }
+
+  await assertProjectUnlocked(profile.id, params.projectId);
 
   const rawLatestAnalysis = project.analyses[0] || null;
   const completedAnalysis =

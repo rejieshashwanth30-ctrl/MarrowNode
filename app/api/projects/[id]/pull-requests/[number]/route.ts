@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { AuthError, requireAuth } from '@/lib/auth';
+import { getSafeErrorResponse } from '@/lib/errors';
 import { getProjectPullRequestCheckDetail } from '@/lib/services/pr-check';
 
 export const dynamic = 'force-dynamic';
@@ -34,10 +35,12 @@ export async function GET(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
     }
-    return NextResponse.json(
-      { error: error?.message || 'Failed to load PR check details.' },
-      { status: 500 }
+    const safe = getSafeErrorResponse(
+      error,
+      'Failed to load PR check details.',
+      `pull-requests.detail.GET projectId=${params.id}`
     );
+    return NextResponse.json({ error: safe.message }, { status: safe.statusCode });
   }
 }
 

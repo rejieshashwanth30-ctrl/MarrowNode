@@ -102,10 +102,12 @@ export function RepositoryAccessSection({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-mono text-text-muted">
-              Swaps left (30d): {entitlement?.swapsRemaining30Days ?? 2}/
-              {entitlement?.swapsLimit30Days ?? 2}
-            </span>
+            {tier !== 'free' && (
+              <span className="text-[11px] font-mono text-text-muted">
+                Swaps left (30d): {entitlement?.swapsRemaining30Days ?? 2}/
+                {entitlement?.swapsLimit30Days ?? 2}
+              </span>
+            )}
 
             {remaining > 0 && (
               <Button
@@ -148,7 +150,10 @@ export function RepositoryAccessSection({
             <div className="flex items-start sm:items-center gap-2">
               <Snowflake className="w-4 h-4 text-copper shrink-0 mt-0.5 sm:mt-0" />
               <span>
-                <strong>{frozenCount}</strong> repository slot(s) are frozen because your active plan limit is <strong>{limit}</strong>. Indexed data is preserved safely — upgrade to unfreeze all repositories immediately, or click <strong>Set Active</strong> on any frozen repository below to swap it into your free slot.
+                <strong>{frozenCount}</strong> repository slot(s) are locked because your active plan limit is <strong>{limit}</strong>. All indexed project data is safely preserved.{' '}
+                {tier === 'free'
+                  ? 'Upgrade to unlock and activate additional repositories.'
+                  : 'Upgrade for more slots, or click Replace Active Slot on a frozen repository below.'}
               </span>
             </div>
             <Button
@@ -204,7 +209,7 @@ export function RepositoryAccessSection({
                     >
                       Upgrade to Unfreeze
                     </Button>
-                    {onSwapFreeRepo && (
+                    {onSwapFreeRepo && tier !== 'free' && (
                       <Button
                         type="button"
                         variant="outline"
@@ -214,7 +219,7 @@ export function RepositoryAccessSection({
                         className="w-full h-7 text-[11px] gap-1"
                       >
                         <ArrowLeftRight className="w-3 h-3" />
-                        <span>Set as Active Free Repo</span>
+                        <span>Replace Active Slot</span>
                       </Button>
                     )}
                   </div>

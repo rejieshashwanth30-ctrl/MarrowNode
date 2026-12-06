@@ -2,13 +2,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { requireAuth, getOrCreateCurrentProfile, AuthError } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getGitHubTokenForCurrentUser, fetchRepositoryDetails, GitHubApiError } from '@/lib/github/client';
-import { upsertRepository } from '@/lib/services/repositories';
 import { ensureMarrowNodeSchema } from '@/lib/db/init';
 import {
   RepositoryLimitError,
-  assignSlotMetadataForNewRepository,
+  activateSelectedRepositoriesForUser,
   assertCanConnectRepository,
-  getUserRepoEntitlements,
 } from '@/lib/payments/entitlements';
 
 export const dynamic = 'force-dynamic';
@@ -70,70 +68,27 @@ export async function POST(request: NextRequest) {
       githubRepositoryId: String(repoDetails.id),
     });
 
-    // 5. Deactivate other projects for this user to guarantee single active project context
-    await prisma.project.updateMany({
-      where: { ownerId: profile.id, isActive: true },
-      data: { isActive: false },
-    }).catch(() => {});
-
-    // Locate or create Project for this repository under the current user's profile
-    let project = await prisma.project.findFirst({
-      where: {
-        ownerId: profile.id,
-        githubOwner: repoDetails.owner.login,
-        githubRepositoryName: repoDetails.name,
+    // 5. Atomically create/unfreeze Project + Repository inside row-locked slot transaction
+    const activation = await activateSelectedRepositoriesForUser(profile.id, [
+      {
+        owner: repoDetails.owner.login,
+        name: repoDetails.name,
+        githubRepoId: String(repoDetails.id),
+        fullName: repoDetails.full_name,
+        url: repoDetails.html_url,
+        defaultBranch: repoDetails.default_branch || 'main',
+        isPrivate: repoDetails.private,
+        language: repoDetails.language || null,
+        description: repoDetails.description || null,
+        stars: repoDetails.stargazers_count,
+        isFork: repoDetails.fork,
       },
-      include: { repository: true },
+    ]);
+
+    const project = activation.primaryProject!;
+    const repository = await prisma.repository.findUnique({
+      where: { projectId: project.id },
     });
-
-    if (!project) {
-      project = await prisma.project.create({
-        data: {
-          ownerId: profile.id,
-          name: repoDetails.name,
-          description: repoDetails.description,
-          githubRepositoryId: String(repoDetails.id),
-          githubRepositoryName: repoDetails.name,
-          githubOwner: repoDetails.owner.login,
-          defaultBranch: repoDetails.default_branch || 'main',
-          visibility: repoDetails.private ? 'private' : 'public',
-          primaryLanguage: repoDetails.language,
-          analysisStatus: 'PENDING',
-          isActive: true,
-        },
-        include: { repository: true },
-      });
-    } else {
-      project = await prisma.project.update({
-        where: { id: project.id },
-        data: {
-          isActive: true,
-          defaultBranch: repoDetails.default_branch || 'main',
-          visibility: repoDetails.private ? 'private' : 'public',
-          primaryLanguage: repoDetails.language || project.primaryLanguage,
-          updatedAt: new Date(),
-        },
-        include: { repository: true },
-      });
-    }
-
-    // 6. Upsert the Repository record in Neon and assign plan slot metadata
-    const repository = await upsertRepository(project.id, {
-      githubRepoId: String(repoDetails.id),
-      owner: repoDetails.owner.login,
-      name: repoDetails.name,
-      fullName: repoDetails.full_name,
-      url: repoDetails.html_url,
-      defaultBranch: repoDetails.default_branch || 'main',
-      isPrivate: repoDetails.private,
-      language: repoDetails.language || undefined,
-      description: repoDetails.description || undefined,
-      stars: repoDetails.stargazers_count,
-      isFork: repoDetails.fork,
-    });
-
-    await assignSlotMetadataForNewRepository(profile.id, repository.id);
-    const accessSnapshot = await getUserRepoEntitlements(profile.id);
 
     console.log(
       `[MarrowNode Repository Connect] Connected repo ${repoDetails.full_name} for user ${profile.id} in project ${project.id}`
@@ -141,18 +96,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      project: {
-        id: project.id,
-        name: project.name,
-        githubOwner: project.githubOwner,
-        githubRepositoryName: project.githubRepositoryName,
-        defaultBranch: project.defaultBranch,
-        visibility: project.visibility,
-        analysisStatus: project.analysisStatus,
-      },
+      project,
       repository,
-      entitlement: accessSnapshot.entitlement,
-      slots: accessSnapshot.slots,
+      entitlement: activation.entitlement,
+      slots: activation.slots,
     });
   } catch (error: any) {
     if (error instanceof RepositoryLimitError || error?.name === 'RepositoryLimitError') {

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { AuthError, requireAuth } from '@/lib/auth';
+import { getSafeErrorResponse } from '@/lib/errors';
 import { prisma } from '@/lib/prisma';
 import { env } from '@/lib/env';
 import { getUserProject } from '@/lib/services/projects';
@@ -44,10 +45,12 @@ export async function GET(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
     }
-    return NextResponse.json(
-      { error: error?.message || 'Failed to load project settings.' },
-      { status: 500 }
+    const safe = getSafeErrorResponse(
+      error,
+      'Failed to load project settings.',
+      `settings.GET projectId=${params.id}`
     );
+    return NextResponse.json({ error: safe.message }, { status: safe.statusCode });
   }
 }
 
@@ -135,10 +138,12 @@ export async function PATCH(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
     }
-    return NextResponse.json(
-      { error: error?.message || 'Failed to update project settings.' },
-      { status: 500 }
+    const safe = getSafeErrorResponse(
+      error,
+      'Failed to update project settings.',
+      `settings.PATCH projectId=${params.id}`
     );
+    return NextResponse.json({ error: safe.message }, { status: safe.statusCode });
   }
 }
 
