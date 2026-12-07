@@ -678,7 +678,7 @@ export default function DashboardPage() {
           >
             {/* If no project is connected yet and on overview */}
             {!selectedProject && activeView === 'overview' ? (
-              <div className="space-y-6 animate-in fade-in-50 duration-150">
+              <div className="space-y-4 sm:space-y-6 animate-in fade-in-50 duration-150">
                 {/* Repository Browser / Connect Widget */}
                 <RepositorySelector
                   onRepositoryConnected={handleRepoConnected}
@@ -766,7 +766,7 @@ export default function DashboardPage() {
 
             {/* If project IS present and on overview */}
             {selectedProject && activeView === 'overview' ? (
-              <div className="space-y-6 animate-in fade-in-50 duration-150">
+              <div className="space-y-4 sm:space-y-6 animate-in fade-in-50 duration-150">
                 {/* 1. Project Understanding Coverage */}
                 <ContextCoverageWidget
                   coverage={projectContext?.coverage || null}

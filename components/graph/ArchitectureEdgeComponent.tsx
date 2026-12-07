@@ -62,25 +62,25 @@ export const ArchitectureEdgeComponent = memo(function ArchitectureEdgeComponent
     offset: 22,
   });
 
-  // High-contrast theme-balanced stroke colors
-  let strokeColor = '#7FA08B'; // clear sage stroke visible on both dark & light canvases
-  let strokeWidth = 1.85;
+  // Muted, accessible edge stroke colors across light and dark canvases
+  let strokeColor = '#4C7C62'; // default internal dependency (muted forest sage)
+  let strokeWidth = 1.8;
 
   if (isImpactDirect || isInbound) {
-    strokeColor = '#FB923C'; // copper/orange for inbound dependents & direct impact
-    strokeWidth = 2.75;
+    strokeColor = '#D97742'; // muted copper-orange for "Used by" & direct impact
+    strokeWidth = 2.65;
   } else if (selected || isOutbound) {
-    strokeColor = '#34D399'; // bright forest emerald for outbound dependencies
-    strokeWidth = 2.75;
+    strokeColor = '#34A874'; // clear emerald green for "Depends on"
+    strokeWidth = 2.65;
   } else if (isImpactTransitive) {
-    strokeColor = '#FBBF24'; // amber for transitive blast radius
-    strokeWidth = 2.25;
+    strokeColor = '#D4942A'; // warm amber for indirect impact
+    strokeWidth = 2.2;
   } else if (isCycle) {
-    strokeColor = '#F59E0B'; // circular dependency warning
+    strokeColor = '#C94A38'; // warning terracotta-red for circular dependency
     strokeWidth = 2.2;
   } else if (isExternal) {
-    strokeColor = '#6B8B76';
-    strokeWidth = 1.65;
+    strokeColor = '#7B8794'; // neutral gray dashed for external package
+    strokeWidth = 1.6;
   }
 
   if (isHovered && !isDimmed) {
@@ -149,11 +149,15 @@ export const ArchitectureEdgeComponent = memo(function ArchitectureEdgeComponent
               onMouseLeave={() => setIsHovered(false)}
               className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-medium leading-none border shadow-xs select-none backdrop-blur-xs transition-opacity cursor-help ${
                 isOutbound
-                  ? 'bg-forest text-white border-forest dark:bg-[#163626] dark:border-[#34D399] dark:text-[#6EE7B7]'
+                  ? 'bg-[#2E7D54] text-white border-[#2E7D54] dark:bg-[#163626] dark:border-[#34A874] dark:text-[#6EE7B7]'
                   : isInbound || isImpactDirect
-                  ? 'bg-copper text-white border-copper dark:bg-[#3A2013] dark:border-[#FB923C] dark:text-[#FDBA74]'
-                  : isImpactTransitive || isCycle
-                  ? 'bg-amber-600 text-white border-amber-500 dark:bg-[#3A2608] dark:border-[#F59E0B] dark:text-[#FDE68A]'
+                  ? 'bg-[#C26A3D] text-white border-[#C26A3D] dark:bg-[#3A2013] dark:border-[#D97742] dark:text-[#FDBA74]'
+                  : isCycle
+                  ? 'bg-[#B84130] text-white border-[#B84130] dark:bg-[#3B1915] dark:border-[#C94A38] dark:text-[#FCA5A5]'
+                  : isImpactTransitive
+                  ? 'bg-amber-600 text-white border-amber-500 dark:bg-[#3A2608] dark:border-[#D4942A] dark:text-[#FDE68A]'
+                  : isExternal
+                  ? 'bg-slate-600 text-white border-slate-500 dark:bg-[#1F252C] dark:border-slate-500 dark:text-slate-200'
                   : 'bg-surface/95 text-text-secondary border-border dark:bg-[#18221C]/95 dark:border-[#3A4D41] dark:text-[#DCE5DF]'
               }`}
               title={tooltipText}

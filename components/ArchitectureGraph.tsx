@@ -55,6 +55,7 @@ import {
   type NormalizedGraphNode,
   type NormalizedGraphEdge,
 } from '@/lib/analysis/architecture-graph-model';
+import { getGraphCategoryStyle } from '@/lib/analysis/graph-visual-theme';
 import {
   ArchitectureNodeComponent,
   type ArchitectureNodeData,
@@ -107,18 +108,7 @@ const edgeTypes = {
 };
 
 function formatHumanPartType(type: string, isEntryPoint: boolean, isExternal?: boolean): string {
-  if (isExternal) return 'External Package';
-  if (type === 'Root') return 'Project Root';
-  if (isEntryPoint) return 'Starting Point';
-  const lower = (type || '').toLowerCase();
-  if (lower.includes('db') || lower.includes('database') || lower.includes('prisma')) return 'Database Area';
-  if (lower.includes('component') || lower.includes('ui')) return 'UI Components';
-  if (lower.includes('service') || lower.includes('auth') || lower.includes('core')) return 'Core Logic';
-  if (lower.includes('util')) return 'Utilities';
-  if (lower.includes('test')) return 'Tests';
-  if (lower.includes('asset') || lower.includes('public')) return 'Assets';
-  if (lower.includes('file')) return 'File';
-  return 'Project Area';
+  return getGraphCategoryStyle(type, isEntryPoint, isExternal).shortLabel;
 }
 
 /**
@@ -150,7 +140,7 @@ function ArchitectureFlowCanvas({
   showLabels: boolean;
 }) {
   const { fitView, zoomIn, zoomOut } = useReactFlow();
-  const [showLegend, setShowLegend] = useState(true);
+  const [showMobileLegend, setShowMobileLegend] = useState(false);
 
   // Compute Dagre hierarchical layout
   const { layoutNodes, layoutEdges } = useMemo(() => {
@@ -302,13 +292,18 @@ function ArchitectureFlowCanvas({
         isDimmed = !isConnected;
       }
 
-      const arrowColor = edgeDirectImpact || isInbound
-        ? '#FB923C'
-        : isOutbound
-        ? '#34D399'
-        : edgeTransitiveImpact || le.data?.isCycle
-        ? '#F59E0B'
-        : '#7FA08B';
+      const arrowColor =
+        edgeDirectImpact || isInbound
+          ? '#D97742'
+          : isOutbound
+          ? '#34A874'
+          : edgeTransitiveImpact
+          ? '#D4942A'
+          : le.data?.isCycle
+          ? '#C94A38'
+          : le.data?.isExternal
+          ? '#7B8794'
+          : '#4C7C62';
 
       return {
         id: le.id,
@@ -490,10 +485,10 @@ function ArchitectureFlowCanvas({
           type="button"
           onClick={() => fitView({ padding: 0.14, maxZoom: 1.35, minZoom: 0.35, duration: 350 })}
           title="Fit graph in view"
-          className="px-2 py-1 rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors flex items-center gap-1 text-[11px] font-medium"
+          className="px-2.5 py-1.5 sm:px-2 sm:py-1 min-h-[36px] sm:min-h-0 rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors flex items-center gap-1 text-xs sm:text-[11px] font-medium"
         >
           <Focus className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Fit</span>
+          <span>Fit</span>
         </button>
         <button
           type="button"
@@ -503,16 +498,18 @@ function ArchitectureFlowCanvas({
             fitView({ padding: 0.14, maxZoom: 1.35, minZoom: 0.35, duration: 350 });
           }}
           title="Reset zoom, selection, and overlays"
-          className="p-1.5 rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors"
+          aria-label="Reset zoom, selection, and overlays"
+          className="p-2 sm:p-1.5 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors"
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
-        <div className="w-px h-3.5 bg-border dark:bg-[#3A4D41]" />
+        <div className="w-px h-4 bg-border dark:bg-[#3A4D41]" />
         <button
           type="button"
           onClick={() => zoomIn({ duration: 250 })}
           title="Zoom in"
-          className="p-1.5 rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors"
+          aria-label="Zoom in"
+          className="p-2 sm:p-1.5 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors"
         >
           <ZoomIn className="w-3.5 h-3.5" />
         </button>
@@ -520,46 +517,59 @@ function ArchitectureFlowCanvas({
           type="button"
           onClick={() => zoomOut({ duration: 250 })}
           title="Zoom out"
-          className="p-1.5 rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors"
+          aria-label="Zoom out"
+          className="p-2 sm:p-1.5 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded hover:bg-surface-subtle dark:hover:bg-[#24322A] text-text-secondary dark:text-[#D5DFD8] hover:text-text-primary dark:hover:text-white transition-colors"
         >
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* Collapsible Visual Canvas Legend Overlay */}
-      <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
+      {/* Collapsible Semantic Canvas Legend Overlay */}
+      <div className="absolute top-3 left-3 right-3 z-10 flex flex-col items-start gap-1.5 pointer-events-none">
         <button
           type="button"
-          onClick={() => setShowLegend(!showLegend)}
-          title={showLegend ? 'Hide legend' : 'Show legend'}
-          className="p-1.5 rounded-lg bg-surface/95 dark:bg-[#18221C]/95 backdrop-blur-xs border border-border dark:border-[#3A4D41] text-text-secondary dark:text-[#C5D1C8] hover:text-text-primary dark:hover:text-white shadow-sm min-[540px]:hidden"
+          onClick={() => setShowMobileLegend((prev) => !prev)}
+          aria-expanded={showMobileLegend}
+          title={showMobileLegend ? 'Hide legend' : 'Show legend'}
+          className="pointer-events-auto sm:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg bg-surface/95 dark:bg-[#18221C]/95 backdrop-blur-xs border border-border dark:border-[#3A4D41] text-text-secondary dark:text-[#DCE5DF] hover:text-text-primary dark:hover:text-white shadow-sm text-xs font-medium"
         >
-          <Info className="w-3.5 h-3.5" />
+          <Info className="w-3.5 h-3.5 text-forest dark:text-[#86BA9B]" />
+          <span>{showMobileLegend ? 'Hide Legend' : 'Legend'}</span>
         </button>
 
         <div
           className={`${
-            showLegend ? 'hidden min-[540px]:flex' : 'hidden'
-          } flex-wrap items-center gap-3 px-3 py-1.5 bg-surface/95 dark:bg-[#18221C]/95 backdrop-blur-xs border border-border dark:border-[#3A4D41] rounded-xl text-[11px] text-text-secondary dark:text-[#DCE5DF] shadow-sm`}
+            showMobileLegend ? 'flex' : 'hidden sm:flex'
+          } pointer-events-auto flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5 max-w-full bg-surface/95 dark:bg-[#18221C]/95 backdrop-blur-xs border border-border dark:border-[#3A4D41] rounded-xl text-[11px] text-text-secondary dark:text-[#DCE5DF] shadow-sm`}
         >
-          <span className="flex items-center gap-1.5 font-medium text-forest dark:text-[#6EE7B7]">
-            <span className="w-2 h-2 rounded-full bg-forest dark:bg-[#34D399]" /> Starting Point
+          <span className="flex items-center gap-1.5 font-medium text-emerald-800 dark:text-emerald-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0" /> Starting Point
           </span>
-          <span className="flex items-center gap-1.5 font-medium">
-            <span className="w-2 h-2 rounded-full bg-border-strong dark:bg-[#6E947A]" /> Project Area
+          <span className="flex items-center gap-1.5 font-medium text-sky-800 dark:text-sky-300">
+            <span className="w-2 h-2 rounded-full bg-sky-600 dark:bg-sky-400 shrink-0" /> Project Area
           </span>
-          <span className="flex items-center gap-1.5 font-medium text-forest dark:text-[#6EE7B7]">
-            <span className="w-3 h-0.5 bg-forest dark:bg-[#34D399]" /> Depends on
+          <span className="flex items-center gap-1.5 font-medium text-violet-800 dark:text-violet-300">
+            <span className="w-2 h-2 rounded-full bg-violet-600 dark:bg-violet-400 shrink-0" /> Core Logic
           </span>
-          <span className="flex items-center gap-1.5 font-medium text-copper dark:text-[#FB923C]">
-            <span className="w-3 h-0.5 bg-copper dark:bg-[#FB923C]" /> Used by
+          <span className="flex items-center gap-1.5 font-medium text-teal-800 dark:text-teal-300">
+            <span className="w-2 h-2 rounded-full bg-teal-600 dark:bg-teal-400 shrink-0" /> Database
           </span>
-          <span className="flex items-center gap-1.5 font-medium text-text-muted dark:text-[#9FB3A6]">
-            <span className="w-3 border-t border-dashed border-current" /> External Package
+          <span className="flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-300">
+            <span className="w-2 h-2 rounded-full bg-amber-600 dark:bg-amber-400 shrink-0" /> Shared Utilities
+          </span>
+          <span className="hidden sm:inline-block w-px h-3 bg-border dark:bg-[#3A4D41]" aria-hidden="true" />
+          <span className="flex items-center gap-1.5 font-medium text-[#2E7D54] dark:text-[#5EEAD4]">
+            <span className="w-3 h-0.5 bg-[#34A874] shrink-0" /> Depends on
+          </span>
+          <span className="flex items-center gap-1.5 font-medium text-[#B8592C] dark:text-[#FDBA74]">
+            <span className="w-3 h-0.5 bg-[#D97742] shrink-0" /> Used by
+          </span>
+          <span className="flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
+            <span className="w-3 border-t-2 border-dashed border-[#7B8794] shrink-0" /> External Package
           </span>
           {modelResult.cyclesDetectedCount > 0 && (
-            <span className="flex items-center gap-1.5 font-medium text-amber-600 dark:text-[#FBBF24]">
-              <span className="w-2 h-2 rounded-full bg-amber-500" /> Circular Dependency · {modelResult.cyclesDetectedCount} connection{modelResult.cyclesDetectedCount === 1 ? '' : 's'}
+            <span className="flex items-center gap-1.5 font-medium text-[#B84130] dark:text-[#FCA5A5]">
+              <span className="w-2 h-2 rounded-full bg-[#C94A38] shrink-0" /> Circular Dependency · {modelResult.cyclesDetectedCount} connection{modelResult.cyclesDetectedCount === 1 ? '' : 's'}
             </span>
           )}
         </div>
@@ -675,8 +685,13 @@ export function ArchitectureGraph({
   const handleSelectNode = useCallback(
     (id: string | null) => {
       setInternalSelectedId(id);
-      if (id && onSelectNode) {
-        onSelectNode(id);
+      if (id) {
+        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+          setShowMobileDetails(true);
+        }
+        if (onSelectNode) {
+          onSelectNode(id);
+        }
       }
     },
     [onSelectNode]
@@ -831,19 +846,19 @@ export function ArchitectureGraph({
         <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
           <div className="flex items-center gap-2">
             <Network className="w-4 h-4 text-forest dark:text-[#88B094]" />
-            <CardTitle>Project Architecture</CardTitle>
+            <CardTitle>Project Structure</CardTitle>
           </div>
         </CardHeader>
-        <CardContent className="p-8 sm:p-12 flex-1 flex flex-col items-center justify-center text-center space-y-3 min-h-[440px] bg-ivory/40 dark:bg-[#101512]">
+        <CardContent className="p-8 sm:p-12 flex-1 flex flex-col items-center justify-center text-center space-y-3 min-h-[380px] sm:min-h-[440px] bg-ivory/40 dark:bg-[#101512]">
           <div className="w-12 h-12 rounded-full bg-forest/10 border border-forest/20 flex items-center justify-center text-forest dark:text-[#88B094] animate-spin">
             <Network className="w-6 h-6" />
           </div>
           <div className="space-y-1 max-w-sm">
             <h3 className="text-sm sm:text-base font-semibold text-text-primary dark:text-white">
-              Mapping project architecture…
+              Mapping project structure…
             </h3>
             <p className="text-xs text-text-muted leading-relaxed">
-              Extracting AST relationships, entrypoints, and cross-module wiring from your code.
+              Tracing how your starting points, project areas, and source files connect.
             </p>
           </div>
         </CardContent>
@@ -857,21 +872,21 @@ export function ArchitectureGraph({
         <CardHeader className="bg-surface-subtle dark:bg-[#1A221D]">
           <div className="flex items-center gap-2">
             <Network className="w-4 h-4 text-forest dark:text-[#88B094]" />
-            <CardTitle>Project Architecture</CardTitle>
+            <CardTitle>Project Structure</CardTitle>
           </div>
         </CardHeader>
-        <CardContent className="p-8 sm:p-12 flex-1 flex flex-col items-center justify-center text-center space-y-3 min-h-[440px] bg-ivory/40 dark:bg-[#101512]">
+        <CardContent className="p-8 sm:p-12 flex-1 flex flex-col items-center justify-center text-center space-y-3 min-h-[380px] sm:min-h-[440px] bg-ivory/40 dark:bg-[#101512]">
           <div className="w-12 h-12 rounded-full bg-forest/10 border border-forest/20 flex items-center justify-center text-forest dark:text-[#88B094]">
             <Network className="w-6 h-6" />
           </div>
           <div className="space-y-1 max-w-sm">
             <h3 className="text-sm sm:text-base font-semibold text-text-primary dark:text-white">
-              {hasProject ? 'Architecture graph is not available yet' : 'Project structure unavailable'}
+              {hasProject ? 'Project structure is not ready yet' : 'Project structure unavailable'}
             </h3>
             <p className="text-xs text-text-muted leading-relaxed">
               {hasProject
-                ? 'Run project analysis from Overview to map how your software modules, entrypoints, and files connect.'
-                : 'Connect and analyze a GitHub repository to visualize your project architecture.'}
+                ? 'Run project analysis from Overview to map how your project areas, starting points, and files connect.'
+                : 'Connect and analyze a GitHub repository to explore your project structure.'}
             </p>
           </div>
           {!hasProject && (
@@ -890,6 +905,413 @@ export function ArchitectureGraph({
       </Card>
     );
   }
+
+  const activeNodeCategory = activeNode
+    ? getGraphCategoryStyle(activeNode.type, activeNode.isEntryPoint, activeNode.isExternal)
+    : null;
+
+  const renderInspectorCard = (isMobileSheet = false) =>
+    activeNode && activeNodeCategory ? (
+      <Card
+        className={`flex flex-col font-sans border-border dark:border-[#2C3930] shadow-2xs ${
+          isMobileSheet ? 'border-0 shadow-none rounded-none flex-1 min-h-0' : 'h-full'
+        }`}
+      >
+        <CardHeader className="bg-surface-subtle dark:bg-[#1A221D] p-3.5 border-b border-border dark:border-border-dark shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${activeNodeCategory.dotClass}`} />
+              <CardTitle className="text-sm font-semibold">Part Details</CardTitle>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Badge
+                variant={activeNode.health === 'stable' ? 'success' : 'forest'}
+                size="xs"
+                className="font-sans font-medium inline-flex items-center gap-1"
+              >
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeNodeCategory.dotClass}`} />
+                <span>{formatHumanPartType(activeNode.type, activeNode.isEntryPoint, activeNode.isExternal)}</span>
+              </Badge>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSelectNode(null);
+                  if (isMobileSheet) setShowMobileDetails(false);
+                }}
+                title={isMobileSheet ? 'Close part details' : 'Clear selection'}
+                aria-label={isMobileSheet ? 'Close part details' : 'Clear selection'}
+                className="p-1.5 sm:p-0.5 rounded text-text-muted hover:text-text-primary dark:hover:text-white"
+              >
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              </button>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent
+          className={`p-3.5 sm:p-4 space-y-4 flex-1 overflow-y-auto font-sans min-w-0 ${
+            isMobileSheet
+              ? 'pb-[calc(1rem+env(safe-area-inset-bottom))]'
+              : 'max-h-[calc(100vh-275px)] min-h-[420px]'
+          }`}
+        >
+          {/* Name, Path & Exploration CTA */}
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-base font-bold font-sans text-text-primary dark:text-white break-words min-w-0">
+                {activeNode.name}
+              </h3>
+              <span className="text-xs text-text-muted font-mono shrink-0">
+                /{activeNode.path === '/' ? '' : activeNode.path}
+              </span>
+            </div>
+
+            <p className="text-xs text-text-secondary leading-relaxed dark:text-[#C6CDC7] font-sans break-words">
+              {activeNode.description}
+            </p>
+
+            {/* Primary Actions: Explore area & Show in Files & Inline Show Impact */}
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              {activeNode.hasDrillDown && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    handleDrillDown(activeNode.path);
+                    if (isMobileSheet) setShowMobileDetails(false);
+                  }}
+                  className="h-9 sm:h-8 text-xs font-medium gap-1.5 px-3 bg-forest hover:bg-forest/90 text-white"
+                >
+                  <FolderGit2 className="w-3.5 h-3.5" />
+                  <span>Explore area</span>
+                </Button>
+              )}
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const targetFile =
+                    activeNode.type === 'File'
+                      ? activeNode.path
+                      : activeNode.path.startsWith('package:')
+                      ? 'package.json'
+                      : activeNode.relatedFiles?.[0] || activeNode.path;
+                  onSelectFile?.(targetFile);
+                }}
+                className="h-9 sm:h-8 text-xs font-medium gap-1.5 px-3"
+              >
+                <FileCode className="w-3.5 h-3.5 text-text-muted" />
+                <span>Show in Files</span>
+              </Button>
+
+              {/* Inline Change Impact Overlay Button */}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={impactOverlay?.isLoading && impactOverlay?.targetId === activeNode.id}
+                onClick={() => handleShowInlineImpact(activeNode)}
+                className={`h-9 sm:h-8 text-xs font-medium gap-1.5 px-3 ${
+                  impactOverlay?.targetId === activeNode.id
+                    ? 'bg-copper/15 text-copper dark:bg-[#3A2013] dark:text-[#FB923C] border-copper/60'
+                    : 'text-copper dark:text-[#E69E7B] border-copper/40 hover:bg-copper/10'
+                }`}
+              >
+                {impactOverlay?.isLoading && impactOverlay?.targetId === activeNode.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Zap className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {impactOverlay?.targetId === activeNode.id && !impactOverlay.isLoading
+                    ? 'Hide Impact'
+                    : 'Show Impact'}
+                </span>
+              </Button>
+            </div>
+
+            {/* Inline Possible Impact Summary */}
+            {impactOverlay?.targetId === activeNode.id && !impactOverlay.isLoading && !impactOverlay.error && (
+              <div className="mt-2 p-2.5 rounded-lg bg-copper/10 dark:bg-[#2A1910] border border-copper/30 dark:border-[#FB923C]/30 text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-copper dark:text-[#FB923C]">
+                    Possible Impact
+                  </span>
+                  <span className="font-sans text-[11px] font-medium text-text-secondary dark:text-[#DCE5DF]">
+                    {impactOverlay.directCount} direct · {impactOverlay.transitiveCount} indirect
+                  </span>
+                </div>
+                {impactOverlay.directCount === 0 && impactOverlay.transitiveCount === 0 && (
+                  <p className="text-[11px] text-text-secondary dark:text-[#C5D1C8]">
+                    No other analyzed project code directly uses this part.
+                  </p>
+                )}
+                {onNavigateToImpact && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateToImpact(impactOverlay.targetPath)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-copper dark:text-[#FDBA74] hover:underline"
+                  >
+                    <span>Open Full Impact Analyzer</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Stats Grid: Human-Readable Metrics */}
+          <div className="grid grid-cols-3 gap-2 p-2.5 bg-surface-subtle rounded-lg border border-border dark:bg-[#1A221D] dark:border-border-dark text-center font-sans">
+            <div className="min-w-0">
+              <span className="text-[10px] uppercase tracking-wider text-text-muted block font-medium">Files</span>
+              <span className="text-xs font-semibold text-text-primary dark:text-[#F2F4F0]">
+                {activeNode.filesCount}
+              </span>
+            </div>
+            <div className="min-w-0" title="Other project parts that depend on this">
+              <span className="text-[10px] uppercase tracking-wider text-text-muted block font-medium">Used by</span>
+              <span className="text-xs font-semibold text-copper dark:text-[#E69E7B]">
+                {activeNode.fanIn} {activeNode.fanIn === 1 ? 'area' : 'areas'}
+              </span>
+            </div>
+            <div className="min-w-0" title="Dependencies or areas this part uses">
+              <span className="text-[10px] uppercase tracking-wider text-text-muted block font-medium">Depends on</span>
+              <span className="text-xs font-semibold text-forest dark:text-[#9AC6A7]">
+                {activeNode.fanOut} {activeNode.fanOut === 1 ? 'area' : 'areas'}
+              </span>
+            </div>
+          </div>
+
+          {/* Directional Relationships: Depends on vs Used by */}
+          <div className="space-y-3 pt-1 border-t border-border dark:border-border-dark text-xs font-sans">
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-text-muted block mb-1.5 flex items-center gap-1 font-medium">
+                <ArrowRight className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7] shrink-0" />
+                <span>Depends on ({activeNode.dependencies.length})</span>
+              </span>
+              {activeNode.dependencies.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {activeNode.dependencies.map((depName) => (
+                    <button
+                      key={depName}
+                      type="button"
+                      onClick={() => {
+                        const target = modelResult.nodes.find(
+                          (n) =>
+                            n.name.toLowerCase() === depName.toLowerCase() ||
+                            n.path.toLowerCase() === depName.toLowerCase() ||
+                            n.id.includes(depName.toLowerCase())
+                        );
+                        if (target) handleFocusAndSelectNode(target.id);
+                      }}
+                      className="px-2 py-1 rounded-md font-sans text-xs bg-surface border border-border hover:border-forest text-text-primary dark:bg-[#1C2620] dark:border-[#324237] dark:text-[#EEF2ED] dark:hover:bg-[#233028] font-medium break-words transition-colors"
+                    >
+                      → {depName}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-text-muted text-xs italic font-sans block">
+                  None (does not depend on other analyzed areas)
+                </span>
+              )}
+            </div>
+
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-text-muted block mb-1.5 flex items-center gap-1 font-medium">
+                <ArrowLeft className="w-3.5 h-3.5 text-copper dark:text-[#E69E7B] shrink-0" />
+                <span>Used by ({activeNode.dependents.length})</span>
+              </span>
+              {activeNode.dependents.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {activeNode.dependents.map((depName) => (
+                    <button
+                      key={depName}
+                      type="button"
+                      onClick={() => {
+                        const target = modelResult.nodes.find(
+                          (n) =>
+                            n.name.toLowerCase() === depName.toLowerCase() ||
+                            n.path.toLowerCase() === depName.toLowerCase() ||
+                            n.id.includes(depName.toLowerCase())
+                        );
+                        if (target) handleFocusAndSelectNode(target.id);
+                      }}
+                      className="px-2 py-1 rounded-md font-sans text-xs bg-surface border border-border hover:border-copper text-text-primary dark:bg-[#1C2620] dark:border-[#324237] dark:text-[#EEF2ED] dark:hover:bg-[#233028] font-medium break-words transition-colors"
+                    >
+                      ← {depName}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-text-muted text-xs italic font-sans block">
+                  None (no other analyzed code directly uses this)
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Related Source Files */}
+          {activeNode.relatedFiles && activeNode.relatedFiles.length > 0 && (
+            <div className="pt-2 border-t border-border dark:border-border-dark font-sans">
+              <span className="text-[11px] uppercase tracking-wider text-text-muted block mb-2 flex items-center gap-1 font-medium">
+                <FileCode className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
+                <span>Source Files ({activeNode.relatedFiles.length})</span>
+              </span>
+              <div className="space-y-1.5">
+                {activeNode.relatedFiles.map((file) => (
+                  <EvidenceBadge
+                    key={file}
+                    type="file"
+                    label={file}
+                    onClick={() => onSelectFile?.(file)}
+                    className="w-full justify-between cursor-pointer"
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Technical Details Accordion */}
+          <details className="pt-2 border-t border-border dark:border-border-dark text-xs text-text-muted">
+            <summary className="cursor-pointer font-medium hover:text-text-primary dark:hover:text-white select-none text-[11px] flex items-center justify-between py-1">
+              <span>Technical details</span>
+            </summary>
+            <div className="mt-2 p-2.5 rounded-lg bg-surface-subtle dark:bg-[#141A16] font-mono text-[10px] space-y-1 text-text-muted">
+              <div>Node ID: {activeNode.id}</div>
+              <div>Node Type: {activeNode.type}</div>
+              <div>Area Path: {activeNode.path}</div>
+              <div>Inbound Fan-In (Used by): {activeNode.fanIn}</div>
+              <div>Outbound Fan-Out (Uses): {activeNode.fanOut}</div>
+              {impactOverlay?.targetId === activeNode.id && !impactOverlay.isLoading && (
+                <div>Blast Radius Rating: {impactOverlay.blastRating}</div>
+              )}
+              {activeNode.loc > 0 && <div>Indexed LOC: {activeNode.loc.toLocaleString()} lines</div>}
+              {activeNode.isCycle && <div className="text-copper">Status: Involved in circular dependency cycle</div>}
+              {activeNode.isIsolated && <div>Status: Isolated (0 analyzed edges)</div>}
+            </div>
+          </details>
+        </CardContent>
+      </Card>
+    ) : (
+      <Card
+        className={`flex flex-col font-sans border-border dark:border-[#2C3930] shadow-2xs ${
+          isMobileSheet ? 'border-0 shadow-none rounded-none flex-1 min-h-0' : 'h-full'
+        }`}
+      >
+        <CardHeader className="bg-surface-subtle dark:bg-[#1A221D] p-3.5 border-b border-border dark:border-border-dark shrink-0">
+          <div className="flex items-center justify-between gap-2 w-full">
+            <div className="flex items-center gap-2 min-w-0">
+              <Network className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
+              <CardTitle className="text-sm font-semibold">Project Structure Overview</CardTitle>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Badge variant="forest" size="xs" className="font-sans font-medium">
+                {modelResult.depthMode === 'architecture'
+                  ? 'Overview'
+                  : modelResult.depthMode === 'modules'
+                  ? 'Project Areas'
+                  : 'Files'}
+              </Badge>
+              {isMobileSheet && (
+                <button
+                  type="button"
+                  onClick={() => setShowMobileDetails(false)}
+                  aria-label="Close structure overview"
+                  className="p-1.5 rounded text-text-muted hover:text-text-primary dark:hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent
+          className={`p-3.5 sm:p-4 space-y-4 flex-1 overflow-y-auto font-sans text-xs ${
+            isMobileSheet
+              ? 'pb-[calc(1rem+env(safe-area-inset-bottom))]'
+              : 'max-h-[calc(100vh-275px)]'
+          }`}
+        >
+          <p className="text-text-secondary dark:text-[#C6CDC7] leading-relaxed">
+            Select any project part to see what it depends on, what uses it, its source files, and its possible impact.
+          </p>
+
+          <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-surface-subtle dark:bg-[#1A221D] border border-border dark:border-border-dark text-center">
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-text-muted block">Project Parts</span>
+              <span className="text-sm font-bold text-text-primary dark:text-white tabular-nums">
+                {modelResult.nodes.length}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-text-muted block">Connections</span>
+              <span className="text-sm font-bold text-forest dark:text-[#6EE7B7] tabular-nums">
+                {modelResult.totalConnections}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-text-muted block">Circular</span>
+              <span
+                className={`text-sm font-bold tabular-nums ${
+                  modelResult.cyclesDetectedCount > 0
+                    ? 'text-[#C94A38] dark:text-[#FCA5A5]'
+                    : 'text-text-secondary dark:text-[#C5D1C8]'
+                }`}
+              >
+                {modelResult.cyclesDetectedCount}
+              </span>
+            </div>
+          </div>
+
+          {/* Quick Jump: Main Project Areas */}
+          <div>
+            <span className="text-[10px] uppercase tracking-wider text-text-muted font-semibold block mb-2">
+              Main project areas ({modelResult.nodes.filter((n) => !n.isIsolated).length})
+            </span>
+            <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
+              {modelResult.nodes
+                .filter((n) => !n.isExternal)
+                .slice(0, 12)
+                .map((node) => {
+                  const partStyle = getGraphCategoryStyle(node.type, node.isEntryPoint, node.isExternal);
+                  return (
+                    <button
+                      key={node.id}
+                      type="button"
+                      onClick={() => handleFocusAndSelectNode(node.id)}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-surface dark:bg-[#17211B] border border-border dark:border-[#2E3E34] hover:border-forest dark:hover:border-[#6EE7B7] text-left transition-colors"
+                    >
+                      <div className="min-w-0 flex items-start gap-2">
+                        <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${partStyle.dotClass}`} />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-text-primary dark:text-white truncate">
+                            {node.name}
+                          </div>
+                          <div className="text-[10px] font-sans text-text-muted truncate">
+                            {partStyle.shortLabel} · {node.filesCount} files · Used by {node.fanIn}
+                          </div>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
+          {modelResult.cyclesDetectedCount === 0 && (
+            <div className="flex items-center gap-2 p-2.5 rounded-lg bg-forest/10 dark:bg-[#192D21] text-forest dark:text-[#6EE7B7] text-[11px]">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Zero circular dependencies found across analyzed project areas.</span>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
 
   return (
     <div ref={containerRef} className="space-y-4 font-sans">
@@ -929,16 +1351,16 @@ export function ArchitectureGraph({
             </div>
 
             {/* Depth View Controls + Toolbar Actions */}
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:shrink-0 min-w-0">
               {/* Depth Mode Segmented Control */}
-              <div className="flex items-center p-0.5 rounded-lg bg-surface border border-border dark:bg-[#121A15] dark:border-[#2C3930] text-xs font-medium">
+              <div className="flex items-center p-0.5 rounded-lg bg-surface border border-border dark:bg-[#121A15] dark:border-[#2C3930] text-xs font-medium max-w-full">
                 <button
                   type="button"
                   onClick={() => {
                     setDepthMode('architecture');
                     setActiveLevel('root');
                   }}
-                  className={`px-2.5 py-1 rounded-md transition-all ${
+                  className={`px-2.5 py-1.5 sm:py-1 rounded-md transition-all whitespace-nowrap ${
                     depthMode === 'architecture' && !modelResult.isDrillDown
                       ? 'bg-forest text-white shadow-2xs dark:bg-forest'
                       : 'text-text-muted hover:text-text-primary dark:hover:text-white'
@@ -949,7 +1371,7 @@ export function ArchitectureGraph({
                 <button
                   type="button"
                   onClick={() => setDepthMode('modules')}
-                  className={`px-2.5 py-1 rounded-md transition-all ${
+                  className={`px-2.5 py-1.5 sm:py-1 rounded-md transition-all whitespace-nowrap ${
                     depthMode === 'modules' || modelResult.isDrillDown
                       ? 'bg-forest text-white shadow-2xs dark:bg-forest'
                       : 'text-text-muted hover:text-text-primary dark:hover:text-white'
@@ -960,7 +1382,7 @@ export function ArchitectureGraph({
                 <button
                   type="button"
                   onClick={() => setDepthMode('files')}
-                  className={`px-2.5 py-1 rounded-md transition-all ${
+                  className={`px-2.5 py-1.5 sm:py-1 rounded-md transition-all whitespace-nowrap ${
                     depthMode === 'files'
                       ? 'bg-forest text-white shadow-2xs dark:bg-forest'
                       : 'text-text-muted hover:text-text-primary dark:hover:text-white'
@@ -976,7 +1398,7 @@ export function ArchitectureGraph({
                   variant="outline"
                   size="sm"
                   onClick={handleBackToProject}
-                  className="h-8 text-xs font-medium gap-1.5 px-3 border-forest/40 text-forest dark:text-[#9AC6A7]"
+                  className="h-9 sm:h-8 text-xs font-medium gap-1.5 px-3 border-forest/40 text-forest dark:text-[#9AC6A7]"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Back</span>
@@ -984,15 +1406,15 @@ export function ArchitectureGraph({
               )}
 
               {/* Search Filter (non-destructive: dims non-matches without destroying graph structure) */}
-              <div className="relative flex items-center min-w-[140px] sm:min-w-[180px]">
+              <div className="relative flex items-center flex-1 min-w-[140px] sm:flex-initial sm:min-w-[180px]">
                 <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 pointer-events-none" />
                 <input
                   type="text"
                   value={searchFilter}
                   onChange={(e) => setSearchFilter(e.target.value)}
-                  placeholder="Highlight parts…"
-                  aria-label="Highlight architecture parts"
-                  className="w-full h-8 pl-8 pr-12 bg-surface border border-border rounded-lg text-xs font-sans text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-forest dark:bg-[#151C17] dark:border-[#3A4D41] dark:text-[#F2F4F0]"
+                  placeholder="Find project part…"
+                  aria-label="Highlight project parts"
+                  className="w-full h-9 sm:h-8 pl-8 pr-12 bg-surface border border-border rounded-lg text-xs font-sans text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-forest dark:bg-[#151C17] dark:border-[#3A4D41] dark:text-[#F2F4F0]"
                 />
                 {searchFilter && (
                   <div className="absolute right-2 flex items-center gap-1">
@@ -1011,19 +1433,19 @@ export function ArchitectureGraph({
                 )}
               </div>
 
-              {/* Hide Isolated Parts Toggle */}
+              {/* Hide Standalone Parts Toggle */}
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setHideIsolated(!hideIsolated)}
                 title={hideIsolated ? 'Show all parts including standalone folders' : 'Hide unconnected standalone parts'}
-                className={`h-8 px-2.5 text-xs font-medium gap-1 ${
+                className={`h-9 sm:h-8 px-2.5 text-xs font-medium gap-1 ${
                   hideIsolated ? 'border-forest text-forest dark:text-[#6EE7B7]' : ''
                 }`}
               >
                 {hideIsolated ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{hideIsolated ? 'Show all' : 'Hide isolated'}</span>
+                <span className="hidden sm:inline">{hideIsolated ? 'Show all' : 'Hide standalone'}</span>
               </Button>
 
               {/* Labels Toggle */}
@@ -1032,8 +1454,8 @@ export function ArchitectureGraph({
                 variant="outline"
                 size="sm"
                 onClick={() => setShowLabels(!showLabels)}
-                title="Toggle edge relationship labels"
-                className={`h-8 px-2.5 text-xs font-medium gap-1 ${
+                title="Toggle connection labels"
+                className={`h-9 sm:h-8 px-2.5 text-xs font-medium gap-1 ${
                   showLabels ? 'border-forest text-forest dark:text-[#6EE7B7]' : ''
                 }`}
               >
@@ -1047,7 +1469,7 @@ export function ArchitectureGraph({
                 size="sm"
                 onClick={() => setDirection(direction === 'TB' ? 'LR' : 'TB')}
                 title={`Switch layout to ${direction === 'TB' ? 'Left-to-Right' : 'Top-to-Bottom'}`}
-                className="h-8 px-2.5 text-xs font-mono font-medium"
+                className="h-9 sm:h-8 px-2.5 text-xs font-mono font-medium"
               >
                 <span>{direction === 'TB' ? '↓ TB' : '→ LR'}</span>
               </Button>
@@ -1090,7 +1512,7 @@ export function ArchitectureGraph({
               className={`p-0 relative ${
                 isFullscreen
                   ? 'h-[calc(100vh-115px)]'
-                  : 'h-[460px] sm:h-[580px] lg:h-[calc(100vh-225px)] min-h-[580px]'
+                  : 'h-[390px] min-h-[340px] sm:h-[560px] sm:min-h-[520px] lg:h-[calc(100vh-225px)] lg:min-h-[580px]'
               } bg-ivory/40 dark:bg-[#0D1310] overflow-hidden`}
             >
               {modelResult.nodes.length === 0 ? (
@@ -1138,396 +1560,65 @@ export function ArchitectureGraph({
             </CardContent>
           </Card>
 
-          {/* Mobile Inspector Drawer Button */}
-          <div className="mt-3 lg:hidden">
-            <Button
+          {/* Mobile Compact Summary Bar + Bottom Sheet Trigger (never squeezes desktop sidebar onto narrow screens) */}
+          <div className="mt-2.5 lg:hidden">
+            <button
               type="button"
-              variant="outline"
-              onClick={() => setShowMobileDetails(!showMobileDetails)}
-              className="w-full text-xs font-medium h-10 gap-1.5 justify-between px-4 bg-surface dark:bg-[#151C17] border-border dark:border-[#2C3930]"
+              onClick={() => setShowMobileDetails(true)}
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-border dark:border-[#2C3930] bg-surface dark:bg-[#151C17] flex items-center justify-between gap-2 text-left shadow-2xs hover:border-forest/60 transition-colors"
             >
-              <span className="flex items-center gap-1.5 truncate">
-                <Layers className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
-                <span>{activeNode ? 'Part Details:' : 'Structure Overview'}</span>
-                {activeNode && (
-                  <strong className="text-text-primary dark:text-white truncate">{activeNode.name}</strong>
+              <div className="min-w-0 flex items-center gap-2">
+                {activeNodeCategory ? (
+                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${activeNodeCategory.dotClass}`} />
+                ) : (
+                  <Network className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
                 )}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-text-primary dark:text-white truncate">
+                    {activeNode ? activeNode.name : 'Project Structure Overview'}
+                  </div>
+                  <div className="text-[11px] text-text-muted truncate">
+                    {activeNode
+                      ? `${formatHumanPartType(activeNode.type, activeNode.isEntryPoint, activeNode.isExternal)} · ${activeNode.filesCount} files · Used by ${activeNode.fanIn}`
+                      : `${modelResult.nodes.length} parts · ${modelResult.totalConnections} connections · ${modelResult.cyclesDetectedCount} circular`}
+                  </div>
+                </div>
+              </div>
+              <span className="text-xs font-medium text-forest dark:text-[#86BA9B] shrink-0">
+                {activeNode ? 'Details' : 'Explore'} →
               </span>
-              <span className="text-[11px] text-text-muted shrink-0">
-                {showMobileDetails ? 'Hide details ▲' : 'View details ▼'}
-              </span>
-            </Button>
+            </button>
           </div>
         </div>
 
-        {/* Part Details & Architecture Overview Inspector Panel */}
-        <div
-          className={`lg:col-span-3 min-w-0 ${
-            showMobileDetails
-              ? showInspector
-                ? 'block'
-                : 'block lg:hidden'
-              : showInspector
-              ? 'hidden lg:block'
-              : 'hidden'
-          }`}
-        >
-          {activeNode ? (
-            <Card className="h-full flex flex-col font-sans border-border dark:border-[#2C3930] shadow-2xs">
-              <CardHeader className="bg-surface-subtle dark:bg-[#1A221D] p-3.5 border-b border-border dark:border-border-dark">
-                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Layers className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
-                    <CardTitle className="text-sm font-semibold">Part Details</CardTitle>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Badge
-                      variant={activeNode.health === 'stable' ? 'success' : 'forest'}
-                      size="xs"
-                      className="font-sans font-medium"
-                    >
-                      {formatHumanPartType(activeNode.type, activeNode.isEntryPoint, activeNode.isExternal)}
-                    </Badge>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectNode(null)}
-                      title="Clear selection"
-                      className="p-0.5 rounded text-text-muted hover:text-text-primary dark:hover:text-white"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </CardHeader>
-
-              <CardContent className="p-3.5 sm:p-4 space-y-4 flex-1 overflow-y-auto max-h-[calc(100vh-275px)] min-h-[420px] font-sans min-w-0">
-                {/* Name, Path & Exploration CTA */}
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="text-base font-bold font-sans text-text-primary dark:text-white break-words">
-                      {activeNode.name}
-                    </h3>
-                    <span className="text-xs text-text-muted font-mono shrink-0">
-                      /{activeNode.path === '/' ? '' : activeNode.path}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-text-secondary leading-relaxed dark:text-[#C6CDC7] font-sans break-words">
-                    {activeNode.description}
-                  </p>
-
-                  {/* Primary Actions: Explore area & Show in Files & Inline Show Impact */}
-                  <div className="flex flex-wrap items-center gap-2 pt-2">
-                    {activeNode.hasDrillDown && (
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        onClick={() => handleDrillDown(activeNode.path)}
-                        className="h-8 text-xs font-medium gap-1.5 px-3 bg-forest hover:bg-forest/90 text-white"
-                      >
-                        <FolderGit2 className="w-3.5 h-3.5" />
-                        <span>Explore area</span>
-                      </Button>
-                    )}
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        const targetFile =
-                          activeNode.type === 'File'
-                            ? activeNode.path
-                            : activeNode.path.startsWith('package:')
-                            ? 'package.json'
-                            : activeNode.relatedFiles?.[0] || activeNode.path;
-                        onSelectFile?.(targetFile);
-                      }}
-                      className="h-8 text-xs font-medium gap-1.5 px-3"
-                    >
-                      <FileCode className="w-3.5 h-3.5 text-text-muted" />
-                      <span>Show in Files</span>
-                    </Button>
-
-                    {/* Inline Change Impact Overlay Button */}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={impactOverlay?.isLoading && impactOverlay?.targetId === activeNode.id}
-                      onClick={() => handleShowInlineImpact(activeNode)}
-                      className={`h-8 text-xs font-medium gap-1.5 px-3 ${
-                        impactOverlay?.targetId === activeNode.id
-                          ? 'bg-copper/15 text-copper dark:bg-[#3A2013] dark:text-[#FB923C] border-copper/60'
-                          : 'text-copper dark:text-[#E69E7B] border-copper/40 hover:bg-copper/10'
-                      }`}
-                    >
-                      {impactOverlay?.isLoading && impactOverlay?.targetId === activeNode.id ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Zap className="w-3.5 h-3.5" />
-                      )}
-                      <span>
-                        {impactOverlay?.targetId === activeNode.id && !impactOverlay.isLoading
-                          ? 'Hide Impact'
-                          : 'Show Impact'}
-                      </span>
-                    </Button>
-                  </div>
-
-                  {/* Inline Impact Summary Link to Full View */}
-                  {impactOverlay?.targetId === activeNode.id && !impactOverlay.isLoading && !impactOverlay.error && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-copper/10 dark:bg-[#2A1910] border border-copper/30 dark:border-[#FB923C]/30 text-xs space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-copper dark:text-[#FB923C]">
-                          Possible Impact: {impactOverlay.blastRating}
-                        </span>
-                        <span className="font-mono text-[10px] text-text-secondary dark:text-[#DCE5DF]">
-                          {impactOverlay.directCount} direct · {impactOverlay.transitiveCount} indirect
-                        </span>
-                      </div>
-                      {impactOverlay.directCount === 0 && impactOverlay.transitiveCount === 0 && (
-                        <p className="text-[11px] text-text-secondary dark:text-[#C5D1C8]">
-                          No other analyzed project code directly uses this part.
-                        </p>
-                      )}
-                      {onNavigateToImpact && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateToImpact(impactOverlay.targetPath)}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-copper dark:text-[#FDBA74] hover:underline"
-                        >
-                          <span>Open Full Impact Analyzer</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Stats Grid: Real Metrics */}
-                <div className="grid grid-cols-3 gap-2 p-2.5 bg-surface-subtle rounded-lg border border-border dark:bg-[#1A221D] dark:border-border-dark text-center font-sans">
-                  <div className="min-w-0">
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted block font-medium">Files</span>
-                    <span className="text-xs font-semibold text-text-primary dark:text-[#F2F4F0]">
-                      {activeNode.filesCount}
-                    </span>
-                  </div>
-                  <div className="min-w-0" title="Other project parts that depend on this">
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted block font-medium">Used by</span>
-                    <span className="text-xs font-semibold text-copper dark:text-[#E69E7B]">
-                      {activeNode.fanIn} {activeNode.fanIn === 1 ? 'area' : 'areas'}
-                    </span>
-                  </div>
-                  <div className="min-w-0" title="Dependencies or areas this part uses">
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted block font-medium">Depends on</span>
-                    <span className="text-xs font-semibold text-forest dark:text-[#9AC6A7]">
-                      {activeNode.fanOut} {activeNode.fanOut === 1 ? 'area' : 'areas'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Directional Relationships: Depends on vs Used by */}
-                <div className="space-y-3 pt-1 border-t border-border dark:border-border-dark text-xs font-sans">
-                  {/* Depends on */}
-                  <div>
-                    <span className="text-[11px] uppercase tracking-wider text-text-muted block mb-1.5 flex items-center gap-1 font-medium">
-                      <ArrowRight className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7] shrink-0" />
-                      <span>Depends on ({activeNode.dependencies.length})</span>
-                    </span>
-                    {activeNode.dependencies.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {activeNode.dependencies.map((depName) => (
-                          <button
-                            key={depName}
-                            type="button"
-                            onClick={() => {
-                              const target = modelResult.nodes.find(
-                                (n) =>
-                                  n.name.toLowerCase() === depName.toLowerCase() ||
-                                  n.path.toLowerCase() === depName.toLowerCase() ||
-                                  n.id.includes(depName.toLowerCase())
-                              );
-                              if (target) handleFocusAndSelectNode(target.id);
-                            }}
-                            className="px-2 py-1 rounded-md font-sans text-xs bg-surface border border-border hover:border-forest text-text-primary dark:bg-[#1C2620] dark:border-[#324237] dark:text-[#EEF2ED] dark:hover:bg-[#233028] font-medium break-words transition-colors"
-                          >
-                            → {depName}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-text-muted text-xs italic font-sans block">
-                        None (does not depend on other analyzed areas)
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Used by */}
-                  <div>
-                    <span className="text-[11px] uppercase tracking-wider text-text-muted block mb-1.5 flex items-center gap-1 font-medium">
-                      <ArrowLeft className="w-3.5 h-3.5 text-copper dark:text-[#E69E7B] shrink-0" />
-                      <span>Used by ({activeNode.dependents.length})</span>
-                    </span>
-                    {activeNode.dependents.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {activeNode.dependents.map((depName) => (
-                          <button
-                            key={depName}
-                            type="button"
-                            onClick={() => {
-                              const target = modelResult.nodes.find(
-                                (n) =>
-                                  n.name.toLowerCase() === depName.toLowerCase() ||
-                                  n.path.toLowerCase() === depName.toLowerCase() ||
-                                  n.id.includes(depName.toLowerCase())
-                              );
-                              if (target) handleFocusAndSelectNode(target.id);
-                            }}
-                            className="px-2 py-1 rounded-md font-sans text-xs bg-surface border border-border hover:border-copper text-text-primary dark:bg-[#1C2620] dark:border-[#324237] dark:text-[#EEF2ED] dark:hover:bg-[#233028] font-medium break-words transition-colors"
-                          >
-                            ← {depName}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-text-muted text-xs italic font-sans block">
-                        None (no other analyzed code directly uses this)
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Related Real Source Code */}
-                {activeNode.relatedFiles && activeNode.relatedFiles.length > 0 && (
-                  <div className="pt-2 border-t border-border dark:border-border-dark font-sans">
-                    <span className="text-[11px] uppercase tracking-wider text-text-muted block mb-2 flex items-center gap-1 font-medium">
-                      <FileCode className="w-3.5 h-3.5 text-forest dark:text-[#9AC6A7]" />
-                      <span>Related source code ({activeNode.relatedFiles.length})</span>
-                    </span>
-                    <div className="space-y-1.5">
-                      {activeNode.relatedFiles.map((file) => (
-                        <EvidenceBadge
-                          key={file}
-                          type="file"
-                          label={file}
-                          onClick={() => onSelectFile?.(file)}
-                          className="w-full justify-between cursor-pointer"
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Technical Details Accordion */}
-                <details className="pt-2 border-t border-border dark:border-border-dark text-xs text-text-muted">
-                  <summary className="cursor-pointer font-medium hover:text-text-primary dark:hover:text-white select-none text-[11px] flex items-center justify-between">
-                    <span>Technical details</span>
-                  </summary>
-                  <div className="mt-2 p-2.5 rounded-lg bg-surface-subtle dark:bg-[#141A16] font-mono text-[10px] space-y-1 text-text-muted">
-                    <div>Node ID: {activeNode.id}</div>
-                    <div>Node Type: {activeNode.type}</div>
-                    <div>Area Path: {activeNode.path}</div>
-                    <div>Inbound Fan-In (Used by): {activeNode.fanIn}</div>
-                    <div>Outbound Fan-Out (Uses): {activeNode.fanOut}</div>
-                    {activeNode.loc > 0 && <div>Indexed LOC: {activeNode.loc.toLocaleString()} lines</div>}
-                    {activeNode.isCycle && <div className="text-copper">Status: Involved in circular dependency cycle</div>}
-                    {activeNode.isIsolated && <div>Status: Isolated (0 analyzed edges)</div>}
-                  </div>
-                </details>
-              </CardContent>
-            </Card>
-          ) : (
-            <Card className="h-full flex flex-col font-sans border-border dark:border-[#2C3930] shadow-2xs">
-              <CardHeader className="bg-surface-subtle dark:bg-[#1A221D] p-3.5 border-b border-border dark:border-border-dark">
-                <div className="flex items-center justify-between gap-2 w-full">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Network className="w-4 h-4 text-forest dark:text-[#9AC6A7] shrink-0" />
-                    <CardTitle className="text-sm font-semibold">Project Structure Overview</CardTitle>
-                  </div>
-                  <Badge variant="forest" size="xs" className="font-sans font-medium">
-                    {modelResult.depthMode === 'architecture'
-                      ? 'Overview'
-                      : modelResult.depthMode === 'modules'
-                      ? 'Project Areas'
-                      : 'Files'}
-                  </Badge>
-                </div>
-              </CardHeader>
-              <CardContent className="p-3.5 sm:p-4 space-y-4 flex-1 overflow-y-auto max-h-[calc(100vh-275px)] font-sans text-xs">
-                <p className="text-text-secondary dark:text-[#C6CDC7] leading-relaxed">
-                  Select any project part to see what it depends on, what uses it, its source code files, and its possible impact.
-                </p>
-
-                <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-surface-subtle dark:bg-[#1A221D] border border-border dark:border-border-dark text-center">
-                  <div>
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Project Parts</span>
-                    <span className="text-sm font-bold text-text-primary dark:text-white">
-                      {modelResult.nodes.length}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Connections</span>
-                    <span className="text-sm font-bold text-forest dark:text-[#6EE7B7]">
-                      {modelResult.totalConnections}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted block">Circular</span>
-                    <span
-                      className={`text-sm font-bold ${
-                        modelResult.cyclesDetectedCount > 0
-                          ? 'text-copper dark:text-[#FB923C]'
-                          : 'text-text-secondary dark:text-[#C5D1C8]'
-                      }`}
-                    >
-                      {modelResult.cyclesDetectedCount}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Quick Jump: Main Project Areas */}
-                <div>
-                  <span className="text-[10px] uppercase tracking-wider text-text-muted font-semibold block mb-2">
-                    Main project areas ({modelResult.nodes.filter((n) => !n.isIsolated).length})
-                  </span>
-                  <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
-                    {modelResult.nodes
-                      .filter((n) => !n.isExternal)
-                      .slice(0, 12)
-                      .map((node) => (
-                        <button
-                          key={node.id}
-                          type="button"
-                          onClick={() => handleFocusAndSelectNode(node.id)}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-surface dark:bg-[#17211B] border border-border dark:border-[#2E3E34] hover:border-forest dark:hover:border-[#6EE7B7] text-left transition-colors"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold text-text-primary dark:text-white truncate">
-                              {node.name}
-                            </div>
-                            <div className="text-[10px] font-sans text-text-muted truncate">
-                              {node.filesCount} files · Used by {node.fanIn} · Uses {node.fanOut}
-                            </div>
-                          </div>
-                          <ArrowRight className="w-3.5 h-3.5 text-text-muted shrink-0" />
-                        </button>
-                      ))}
-                  </div>
-                </div>
-
-                {modelResult.cyclesDetectedCount === 0 && (
-                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-forest/10 dark:bg-[#192D21] text-forest dark:text-[#6EE7B7] text-[11px]">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Zero circular dependencies found across analyzed project areas.</span>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-        </div>
+        {/* Desktop Right Sidebar — Project Structure Overview / Part Details */}
+        {showInspector && (
+          <div className="hidden lg:block lg:col-span-3 min-w-0">
+            {renderInspectorCard(false)}
+          </div>
+        )}
       </div>
+
+      {/* Mobile / Tablet Bottom Sheet for Part Details & Project Structure Overview */}
+      {showMobileDetails && (
+        <div
+          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end font-sans"
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeNode ? `Details for ${activeNode.name}` : 'Project Structure Overview'}
+        >
+          <div
+            className="fixed inset-0 bg-charcoal/50 backdrop-blur-[1px]"
+            onClick={() => setShowMobileDetails(false)}
+          />
+          <div className="relative z-10 w-full max-h-[82vh] bg-surface dark:bg-[#131815] border-t border-border dark:border-[#2C3930] rounded-t-2xl shadow-xl flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-200">
+            <div className="flex justify-center pt-2 pb-1 shrink-0 bg-surface-subtle dark:bg-[#1A221D]">
+              <span className="w-10 h-1 rounded-full bg-border-strong dark:bg-[#3A4D41]" aria-hidden="true" />
+            </div>
+            {renderInspectorCard(true)}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

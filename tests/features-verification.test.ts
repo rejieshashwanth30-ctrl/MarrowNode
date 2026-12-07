@@ -54,6 +54,10 @@ import {
   buildArchitectureGraphModel,
   computeDagreLayout,
 } from '../lib/analysis/architecture-graph-model';
+import {
+  getGraphCategoryStyle,
+  resolveGraphCategory,
+} from '../lib/analysis/graph-visual-theme';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -3877,5 +3881,59 @@ test('Production Slot Entitlements: Synced Free Non-Switch, Concurrent Race Lock
     await prisma.project.deleteMany({ where: { ownerId: { in: [freeUserId, paidUserId] } } }).catch(() => {});
     await prisma.user.deleteMany({ where: { id: { in: [freeUserId, paidUserId] } } }).catch(() => {});
   }
+});
+
+// =========================================================================
+// 19. MOBILE REPOSITORY SLOTS & PROJECT STRUCTURE GRAPH SEMANTIC THEME TESTS
+// =========================================================================
+test('Mobile Repository Slots UI & Project Structure Graph Semantic Theme', () => {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+
+  // 1. Semantic graph category classification & distinct non-color labels
+  assert.equal(resolveGraphCategory('Root', false, false), 'root');
+  assert.equal(resolveGraphCategory('Module', true, false), 'entry');
+  assert.equal(resolveGraphCategory('Components', false, false), 'area');
+  assert.equal(resolveGraphCategory('Services', false, false), 'logic');
+  assert.equal(resolveGraphCategory('Utilities', false, false), 'utilities');
+  assert.equal(resolveGraphCategory('Database', false, false), 'database');
+  assert.equal(resolveGraphCategory('Tests', false, false), 'tests');
+  assert.equal(resolveGraphCategory('Assets', false, false), 'assets');
+  assert.equal(resolveGraphCategory('Module', false, true), 'external');
+
+  const entryStyle = getGraphCategoryStyle('Entrypoint', true, false);
+  const areaStyle = getGraphCategoryStyle('Components', false, false);
+  const logicStyle = getGraphCategoryStyle('Services', false, false);
+  const dbStyle = getGraphCategoryStyle('Database', false, false);
+  const utilStyle = getGraphCategoryStyle('Utilities', false, false);
+  assert.equal(entryStyle.shortLabel, 'Starting Point');
+  assert.equal(areaStyle.shortLabel, 'Project Area');
+  assert.equal(logicStyle.shortLabel, 'Core Logic');
+  assert.equal(dbStyle.shortLabel, 'Database Area');
+  assert.equal(utilStyle.shortLabel, 'Shared Utilities');
+  assert.notEqual(areaStyle.dotClass, entryStyle.dotClass);
+  assert.notEqual(logicStyle.dotClass, dbStyle.dotClass);
+
+  // 2. RepositoryAccessSection mobile compact presentation & 320px safety
+  const repoSectionSrc = fs.readFileSync(
+    path.join(repoRoot, 'components', 'RepositoryAccessSection.tsx'),
+    'utf8'
+  );
+  assert.ok(repoSectionSrc.includes('min-[340px]:grid-cols-2'), '2-col summary falls back safely on 320px');
+  assert.ok(repoSectionSrc.includes('min-[340px]:col-span-2 sm:col-span-1'), 'Swaps spans row cleanly below Active+Locked on mobile');
+  assert.ok(repoSectionSrc.includes('text-[18px] leading-tight sm:text-sm'));
+  assert.ok(repoSectionSrc.includes('text-2xl leading-tight sm:text-lg'));
+  assert.ok(repoSectionSrc.includes('text-[17px] leading-snug sm:text-sm'));
+
+  // 3. Project Structure Graph visual refinement, semantic edges, and mobile bottom sheet
+  const graphSrc = fs.readFileSync(path.join(repoRoot, 'components', 'ArchitectureGraph.tsx'), 'utf8');
+  const nodeSrc = fs.readFileSync(path.join(repoRoot, 'components', 'graph', 'ArchitectureNodeComponent.tsx'), 'utf8');
+  const edgeSrc = fs.readFileSync(path.join(repoRoot, 'components', 'graph', 'ArchitectureEdgeComponent.tsx'), 'utf8');
+
+  assert.ok(nodeSrc.includes('getGraphCategoryStyle'), 'Node component must use semantic category palette');
+  assert.ok(edgeSrc.includes('#34A874') && edgeSrc.includes('#D97742'));
+  assert.ok(edgeSrc.includes('#C94A38') && edgeSrc.includes('#7B8794'));
+  assert.ok(graphSrc.includes('h-[390px] min-h-[340px]') && graphSrc.includes('lg:min-h-[580px]'));
+  assert.ok(graphSrc.includes('role="dialog"') && graphSrc.includes('env(safe-area-inset-bottom)'));
+  assert.ok(graphSrc.includes('Source Files (') && graphSrc.includes('Hide standalone'));
 });
 
